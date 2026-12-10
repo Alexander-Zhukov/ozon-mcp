@@ -73,3 +73,13 @@ def test_a_large_widget_is_cut_and_says_so(session: FakeSession, allowed: None) 
 def test_a_widget_the_page_lacks_is_no_state(session: FakeSession, allowed: None) -> None:
     session.pages = {"/my/orderlist": PAGE}
     assert debug.inspect_page("/my/orderlist", widget="noSuchWidget").state is None
+
+
+def test_what_the_answer_holds_beside_its_widgets_is_shown_and_searched(session: FakeSession, allowed: None) -> None:
+    # A list's cursor is as often a field of the answer as a widget of the page.
+    session.pages = {"/selections/view": {**PAGE, "nextPage": "/selections/view/x?page_changed=true&cursor=ABC"}}
+    inspection = debug.inspect_page("/selections/view/x", find="cursor")
+    assert inspection.page == {"nextPage": '"/selections/view/x?page_changed=true&cursor=ABC"'}
+    assert [(match.widget, match.value) for match in inspection.matches] == [
+        ("(page)", "/selections/view/x?page_changed=true&cursor=ABC")
+    ]

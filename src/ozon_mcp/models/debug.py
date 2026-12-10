@@ -13,7 +13,7 @@ class WidgetInfo(OzonModel):
 
 
 class PageMatch(OzonModel):
-    widget: str
+    widget: str = Field(description='The widget the string sits in, or "(page)" for the answer\'s own fields.')
     value: str = Field(description="A string in that widget's state holding the text looked for, cut when long.")
 
 
@@ -21,6 +21,10 @@ class PageInspection(OzonModel):
     """What a page holds, before any parser has an opinion about it."""
 
     widgets: list[WidgetInfo] = Field(default_factory=list)
+    page: dict[str, str] = Field(
+        default_factory=dict,
+        description="What the answer holds beside its widgets — nextPage, pageInfo, layout — each as JSON, cut when long.",
+    )
     matches: list[PageMatch] = Field(default_factory=list)
     state: Any = Field(default=None, description="The parsed state of the widget asked for, when one was.")
     truncated: bool = Field(default=False, description="Whether `state` was cut to fit `max_chars`.")

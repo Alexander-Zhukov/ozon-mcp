@@ -36,7 +36,8 @@ async def inspect_page(
 ) -> PageInspection:
     """GATED: needs OZON_ENABLE_DEBUG=1, otherwise raises [debug_disabled].
     A page as Ozon serves it, before any parser: the widgets it holds with their
-    sizes, the strings containing `find`, and the raw state of one `widget`.
+    sizes, what the answer carries beside them (`page`: nextPage, pageInfo,
+    layout), the strings containing `find`, and the raw state of one `widget`.
     Not a way to read the account — every other tool exists for that. This is for
     finding out what Ozon renamed when a tool starts answering with nothing: list
     the widgets, look for the text the site shows, read the widget it sits in.

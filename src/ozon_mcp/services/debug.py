@@ -17,6 +17,8 @@ from ozon_mcp.utils.serde import dumps, loads
 
 _MAX_MATCHES: Final = 40
 _MATCH_CHARS: Final = 400
+_PAGE_FIELD_CHARS: Final = 600
+_PAGE_SCOPE: Final = "(page)"
 
 
 def _strings(node: Any) -> list[str]:
@@ -44,11 +46,17 @@ def inspect_page(
     """The widgets of a page, the strings holding ``find``, and one widget's state."""
     if not get_settings().enable_debug:
         raise DebugDisabledError
-    states: dict[str, Any] = get_session().fetch(path, backend=backend).get("widgetStates") or {}
-    inspection = PageInspection(widgets=[WidgetInfo(key=key, size=len(str(raw))) for key, raw in states.items()])
+    answer = get_session().fetch(path, backend=backend)
+    states: dict[str, Any] = answer.get("widgetStates") or {}
+    # A list's cursor is as often a field of the answer as a widget of the page.
+    beside = {key: value for key, value in answer.items() if key != "widgetStates"}
+    inspection = PageInspection(
+        widgets=[WidgetInfo(key=key, size=len(str(raw))) for key, raw in states.items()],
+        page={key: dumps(value)[:_PAGE_FIELD_CHARS] for key, value in beside.items()},
+    )
     if find:
         needle = find.casefold()
-        for key, raw in states.items():
+        for key, raw in [*states.items(), (_PAGE_SCOPE, beside)]:
             for text in dict.fromkeys(_strings(_parsed(raw))):
                 if needle in text.casefold() and len(inspection.matches) < _MAX_MATCHES:
                     inspection.matches.append(PageMatch(widget=key, value=text[:_MATCH_CHARS]))
