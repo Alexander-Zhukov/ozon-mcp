@@ -15,6 +15,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Iterator
+from http import HTTPStatus
 from itertools import islice
 from typing import Final
 
@@ -39,6 +40,7 @@ SOURCE_PRODUCTS: Final = "products"
 _PRODUCT_ATTEMPTS: Final = 3
 # This many cards failing in a row is Ozon refusing, not the cards being gone.
 _PRODUCT_FAILURES_IN_A_ROW: Final = 5
+_GONE_STATUSES: Final = frozenset({HTTPStatus.NOT_FOUND, HTTPStatus.GONE})
 _WISHLIST_PATH: Final = "/my/favorites/list?list={list_id}"
 _COUNTED_TABLES: Final = ("orders", "order_items", "purchases", "saved_items", "products")
 
@@ -248,8 +250,11 @@ class IndexSync:
                 described = self._call(lambda sku=sku: catalog.get_description(sku)) if found else None
             except SessionExpiredError:
                 raise
-            except OzonError:
-                failures += 1
+            except OzonError as error:
+                # A card Ozon has removed answers 404; that is the card being
+                # gone, not Ozon refusing, and an old account has runs of them.
+                gone = getattr(error, "status", None) in _GONE_STATUSES
+                failures = 0 if gone else failures + 1
                 if failures >= _PRODUCT_FAILURES_IN_A_ROW:
                     raise
                 self._store.put_product(

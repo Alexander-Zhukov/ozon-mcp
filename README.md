@@ -360,7 +360,16 @@ balances, no explanation — so every tool raises instead of answering,
 restore it with a one-time code that only the account owner receives.
 
 A profile known to be signed in is copied, and a sign-out is recovered from
-that copy automatically, so in most cases nobody is asked for a code.
+that copy automatically, so in most cases nobody is asked for a code. The copy
+is taken at login: Ozon's refresh tokens are single-use, so one that is weeks
+old restores a session that is no longer valid.
+
+**Let the server stop on its own.** The tokens Ozon rotates during a run reach
+the disk when Chromium closes, and the server closes it once it is told to stop
+— after up to five seconds for open connections and however long the browser
+takes. A container killed sooner comes back signed out. Docker's default stop
+timeout is ten seconds; give it more (`stop_grace_period: 60s`, or
+`docker stop -t 60`).
 
 ## Several agents at once
 
@@ -390,6 +399,11 @@ The endpoint has no authentication: whoever reaches the port has the account.
 - `pay_order` cannot complete a card charge: that happens on Ozon's bank domain
   and needs banking credentials this server does not hold.
 - A product card in the local index is read once and not refreshed.
+- `quantity` is known only for products Ozon still offers to reorder: it is read
+  from the order's «Повторить заказ» action, and a product no longer on sale is
+  not in it.
+- A selection can state more products than it serves — the count includes ones
+  Ozon no longer shows.
 - The index is filled from the pages the other tools read; a card Ozon no longer
   serves stays without a description, and its order line is still found by the
   order's own wording.

@@ -26,6 +26,10 @@ def _unavailable() -> NoReturn:
     raise UpstreamError(502)
 
 
+def _gone() -> NoReturn:
+    raise UpstreamError(404)
+
+
 def _signed_out() -> NoReturn:
     raise SessionExpiredError
 
@@ -128,3 +132,13 @@ def test_a_pass_stays_out_of_the_way_of_a_login(session: FakeSession, index_stor
     assert session.fetched == []
     session.logging_in = False
     assert IndexSync(index_store).run_pass() is True
+
+
+def test_a_run_of_removed_cards_is_not_ozon_refusing(session: FakeSession, index_store: IndexStore) -> None:
+    # An old account has dozens of products Ozon has since removed, and they come in runs.
+    many = [(str(1000 + number), f"Товар {number}", "100 ₽") for number in range(12)]
+    _account(session, **{"/product/": _gone})
+    override(session, {"/my/favorites": tiles(*many)})
+    IndexSync(index_store).run_pass()
+    assert len([path for path in session.fetched if "/product/" in path]) == 13
+    assert _states()["products"][1] is False
