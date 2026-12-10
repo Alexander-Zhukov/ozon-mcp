@@ -24,6 +24,10 @@ def _require_writes() -> None:
 
 
 _MAX_ARCHIVE_PAGES: Final = 200
+# The archive's "load more" link. Its cursor has been called archiveOrdersStart
+# and, later, archive_page_offset; the recommendations block under the list has
+# a paginator of its own, which carries neither.
+_ARCHIVE_NEXT_RE: Final = re.compile(r"/my/orderlist\?[^\"\\ ]*(?:archiveOrdersStart|archive_page_offset)=\d+[^\"\\ ]*")
 
 
 def walk_archive() -> Iterator[list[Order]]:
@@ -39,7 +43,7 @@ def walk_archive() -> Iterator[list[Order]]:
         yield page
         if not page:
             return
-        match = re.search(r"/my/orderlist\?[^\"\\ ]*archiveOrdersStart=\d+[^\"\\ ]*", dumps(data))
+        match = _ARCHIVE_NEXT_RE.search(dumps(data))
         if not match:
             return
         following = match.group(0).replace("\\u0026", "&").replace("\\/", "/")
