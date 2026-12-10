@@ -281,7 +281,14 @@ def _ordered_at(data: dict[str, Any]) -> str | None:
             if stamp:
                 return _local_day(int(stamp.group(1)))
     title = widget(data, _ORDER_TITLE_WIDGET)
-    return parse_ru_date(_atom(title.get("title"))) if isinstance(title, dict) else None
+    text = _atom(title.get("title")) if isinstance(title, dict) else None
+    # The title is written «Заказ от 28 ноября» on some orders and «Заказ от
+    # 26.12.2025» on others.
+    numeric = _TRACKING_DAY_RE.search(text or "")
+    if numeric:
+        day, month, year = numeric.groups()
+        return f"{year}-{month}-{day}"
+    return parse_ru_date(text)
 
 
 def _quantity_entries(node: Any) -> Iterator[tuple[str, int]]:

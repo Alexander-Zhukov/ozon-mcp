@@ -29,6 +29,11 @@ def test_without_a_stamp_the_title_gives_the_day() -> None:
     assert parse_order_products(served)[0].ordered_at == "2024-11-28"
 
 
+def test_a_title_dated_in_figures_is_read_as_well() -> None:
+    served = order_page(shipment("1", "Получен", "300", "Кабель"), title="Заказ от 26.12.2025")
+    assert parse_order_products(served)[0].ordered_at == "2025-12-26"
+
+
 def test_every_line_of_the_order_carries_the_same_day() -> None:
     served = order_page(
         shipment("1", "Получен", "300", "Кабель", ordered=PLACED),
