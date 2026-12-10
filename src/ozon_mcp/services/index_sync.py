@@ -205,12 +205,12 @@ class IndexSync:
             fresh = 0
             for row in page:
                 for number in _numbers(row):
-                    if number in seen:
-                        continue
-                    seen.add(number)
-                    if number not in settled:
+                    if number not in seen and number not in settled:
                         self._index_order(number, row)
                         fresh += 1
+                    elif row.date:
+                        self._store.date_order(number, row.date)
+                    seen.add(number)
             if caught_up and not fresh:
                 return True
         return True

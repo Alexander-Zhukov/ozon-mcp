@@ -286,6 +286,7 @@ with mode `0600` beside the profile and is as private as the profile.
 | `OZON_ENABLE_WRITES` | `0` | Allow cart / favorites / list / cancellation changes |
 | `OZON_ENABLE_ORDERS` | `0` | Allow `place_order` — spends money |
 | `OZON_MONITOR_STORE` | `/data/price_history.json` | Favorites price-history file |
+| `OZON_ENABLE_DEBUG` | `0` | Allow `inspect_page` — raw widget states of any page of the account |
 | `OZON_INDEX_ENABLED` | `0` | Keep the local index and sync it in the background |
 | `OZON_INDEX_PATH` | `/data/index.sqlite` | SQLite file of the local index |
 | `OZON_INDEX_REFRESH_SECONDS` | `21600` | Wait after a finished sync pass before the next |
@@ -337,6 +338,17 @@ Under `http` and `sse` the same port serves Prometheus metrics at `/metrics`: up
 request outcomes and latency, antibot re-challenges, session bootstraps, browser
 state, and for the local index the time and outcome of the last sync pass and
 the rows per table.
+
+## When Ozon changes a page
+
+The parsers read a widget by name and a field by key, and Ozon renames both
+without notice. Nothing fails when it does: the tool answers with nothing, or
+with a field left empty. With `OZON_ENABLE_DEBUG=1` the server offers
+`inspect_page(path, backend, widget, find)`, which returns a page before any
+parser: the widgets it holds, the strings containing a given text with the
+widget each sits in, and the raw state of one widget. It uses the session the
+server already has, so nothing else has to touch the profile. Leave it off
+otherwise — it reads whatever page the caller names.
 
 ## Session lifetime
 

@@ -189,6 +189,18 @@ class IndexStore:
                 ],
             )
 
+    def date_order(self, number: str, date: str) -> None:
+        """Give a stored order the date of a finished delivery of it, keeping the latest.
+
+        An order arriving in several deliveries is listed once per delivery; the
+        row that was read first may be the one still on its way, with no date.
+        """
+        with self._connect() as db:
+            db.execute(
+                "UPDATE orders SET date = ? WHERE order_number = ? AND (date IS NULL OR date < ?)",
+                (date, number, date),
+            )
+
     def replace_purchases(self, tiles: Sequence[Tile]) -> None:
         stamp = now()
         with self._connect() as db:

@@ -161,6 +161,28 @@ def test_an_order_is_settled_only_when_every_parcel_is(session: FakeSession, ind
     assert index.search_index("ремень").bought[0].received is True
 
 
+def test_an_order_part_delivered_is_dated_by_the_delivery_that_arrived(
+    session: FakeSession, index_store: IndexStore
+) -> None:
+    # One order, two rows: still on its way among the current orders, and received in the archive.
+    _account(session)
+    override(
+        session,
+        {
+            "/my/orderlist": order_list(order_row("0902", "В пути")),
+            f"order={RECEIVED}": order_page(
+                shipment("2", "Получен", "200", "Джоггеры", "4 020 ₽"),
+                shipment("5", "В пути", "250", "Ремень", "700 ₽"),
+            ),
+        },
+    )
+    IndexSync(index_store).run_pass()
+    lines = {hit.sku: hit for hit in index.search_index(None, "bought").bought if hit.order_number == RECEIVED}
+    assert lines["200"].date is not None
+    assert lines["200"].date.endswith("-08-11")
+    assert (lines["200"].received, lines["250"].received) == (True, None)
+
+
 def test_an_order_without_lines_goes_by_the_rows_word(session: FakeSession, index_store: IndexStore) -> None:
     _account(session)
     override(session, {f"order={OLD}": order_page()})

@@ -36,6 +36,11 @@ class OzonSettings(BaseSettings):
     monitor_store: Path = Path("/data/price_history.json")
     """Where favorites price-monitoring snapshots are persisted."""
 
+    enable_debug: bool = False
+    """Allow inspect_page, which returns a page's raw widget states. For finding
+    out what Ozon changed when a tool stops reading a page; off otherwise, since
+    it reads any page of the account the caller names."""
+
     index_enabled: bool = False
     """Keep a local index of orders, purchases and saved lists, synced in the
     background. Off by default: turned on, the server reads the whole account

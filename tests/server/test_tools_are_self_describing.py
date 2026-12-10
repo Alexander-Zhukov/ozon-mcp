@@ -30,6 +30,7 @@ GATED_TOOLS = (
     "set_list_membership",
     "place_order",
     "cancel_order",
+    "inspect_page",
 )
 
 

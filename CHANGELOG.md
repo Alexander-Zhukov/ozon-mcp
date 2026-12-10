@@ -31,6 +31,10 @@ Notable changes are documented here. The format follows
   `OZON_INDEX_PAUSE_SECONDS` apart, so tool calls are not held for the length of
   a pass.
 - `session_status().index_enabled`, and the `[index_disabled]` error code.
+- `inspect_page(path, backend, widget, find)`, off unless `OZON_ENABLE_DEBUG=1`:
+  a page as Ozon serves it, before any parser — its widgets, the strings holding
+  a given text, the raw state of one widget. For finding what Ozon renamed when
+  a tool starts answering with nothing.
 - Metrics `ozon_mcp_index_last_success_timestamp_seconds`,
   `ozon_mcp_index_last_run_success` and `ozon_mcp_index_rows{table}`.
 
