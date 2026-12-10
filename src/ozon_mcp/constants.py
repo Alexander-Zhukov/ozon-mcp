@@ -18,9 +18,6 @@ LAUNCH_ARGS: Final = (
     "--no-sandbox",
     "--disable-dev-shm-usage",
 )
-# Playwright starts Chromium with this flag by default; OZON's challenge rejects
-# a browser that carries it, whatever the build.
-IGNORED_DEFAULT_ARGS: Final = ("--disable-field-trial-config",)
 # Client-hint headers the antibot requires alongside a Chrome TLS fingerprint and
 # valid cookies; harvested from a live browser request and replayed by curl_cffi.
 HARVEST_HEADERS: Final = frozenset({

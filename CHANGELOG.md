@@ -4,13 +4,22 @@ Notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow
 [SemVer](https://semver.org/).
 
+## [1.5.2] - 2026-12-10
+
+### Changed
+
+- A browser start that fails Ozon's challenge is retried once, and the challenge
+  is given up to half of `OZON_BROWSER_TIMEOUT` to clear instead of a fixed
+  12 s. A single failed start no longer fails the tool call.
+- A failed start is logged with the title of the page it stopped on.
+- The browser is started with Playwright's default arguments again: the 1.5.1
+  change did not affect the challenge.
+
 ## [1.5.1] - 2026-12-10
 
 ### Changed
 
-- The browser starts without `--disable-field-trial-config`, a flag Playwright
-  adds by default. Ozon's challenge rejects a browser that carries it: every
-  tool failed with `antibot challenge not passed`, signed in or not.
+- The browser starts without `--disable-field-trial-config`. Reverted in 1.5.2.
 
 ## [1.5.0] - 2026-09-02
 
