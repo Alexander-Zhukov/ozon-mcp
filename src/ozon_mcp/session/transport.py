@@ -38,6 +38,7 @@ from ozon_mcp.constants import (
     ENTRYPOINT_URL,
     HARVEST_HEADERS,
     HOME_URL,
+    IGNORED_DEFAULT_ARGS,
     LAUNCH_ARGS,
     WIDGET_URL,
 )
@@ -117,6 +118,7 @@ class OzonSession:
             user_data_dir=str(self._profile),
             headless=False,
             args=list(LAUNCH_ARGS),
+            ignore_default_args=list(IGNORED_DEFAULT_ARGS),
             locale="ru-RU",
             timezone_id="Europe/Moscow",
             viewport={"width": 1366, "height": 900},

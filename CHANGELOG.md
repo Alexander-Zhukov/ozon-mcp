@@ -4,6 +4,14 @@ Notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow
 [SemVer](https://semver.org/).
 
+## [1.5.1] - 2026-12-10
+
+### Changed
+
+- The browser starts without `--disable-field-trial-config`, a flag Playwright
+  adds by default. Ozon's challenge rejects a browser that carries it: every
+  tool failed with `antibot challenge not passed`, signed in or not.
+
 ## [1.5.0] - 2026-09-02
 
 ### Fixed
