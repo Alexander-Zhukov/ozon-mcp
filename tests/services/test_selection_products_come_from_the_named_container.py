@@ -79,3 +79,37 @@ def test_removing_sends_what_should_remain(session: FakeSession, writes_on: None
     selections.remove_from_selection(UUID, ["489647252"])
     _, body = session.performed[0]
     assert body["productIds"] == ["921329480"]
+
+
+def test_a_selection_longer_than_a_page_is_followed_by_the_containers_own_cursor(session: FakeSession) -> None:
+    # Asked for by page number alone, the container answers with its first page again.
+    first = _grid("1", "2")
+    first["nextPage"] = (
+        f"/selections/view/{UUID}?layout_container=selection_items_next_container"
+        f"&layout_page_index=3&sku=2&start_page_id={START}&uId={OWNER}"
+    )
+    second = _grid("3")
+    listed = page(
+        cellList={
+            "cells": [
+                {
+                    "type": "dsCell",
+                    "dsCell": {
+                        "centerBlock": {
+                            "title": {"text": "Инструменты"},
+                            "subtitle": {"text": "3 товара • 0 сохранений"},
+                        },
+                        "common": {"action": {"link": f"https://www.ozon.ru/selections/view/{UUID}?uId={OWNER}"}},
+                    },
+                }
+            ]
+        }
+    )
+    session.pages = {
+        "sku=2": second,
+        "layout_container=selection_items_next_container": first,
+        "/selections/view": SHELL,
+        "/selections/list": listed,
+    }
+    assert [tile.sku for tile in selections.selection_products(UUID)] == ["1", "2", "3"]
+    assert any("sku=2" in url for url in session.fetched)

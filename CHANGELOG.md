@@ -64,6 +64,10 @@ Notable changes are documented here. The format follows
 - The order archive is paged again. Its "load more" cursor was renamed from
   `archiveOrdersStart` to `archive_page_offset`, and with the old name alone
   the archive ended at its first page — 27 orders of several hundred.
+- A selection longer than one page is read whole. Its product container is
+  continued by a cursor on the last product served; asked for by page number
+  alone it answers with the first page again, so `selection_products` stopped
+  at ten.
 - An order still in flight has no `date`. Its row prints a delivery window —
   «Доставим 6 – 16 декабря» — which was read as a status date and placed the
   order a year in the past.
