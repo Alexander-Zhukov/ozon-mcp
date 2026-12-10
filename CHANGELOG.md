@@ -50,6 +50,11 @@ Notable changes are documented here. The format follows
   since it last closed was lost: a server that had been busy for hours came
   back from a restart signed out. Open connections now get five seconds to
   finish, then the browser is closed on its own thread.
+- A login that is waiting for its code keeps its browser. A signed-out profile
+  is put back from the kept copy, which closes the browser — and between
+  `start_login` and `submit_login_code` the browser is holding the form the
+  code goes into, so any call arriving in that window closed it. The copy is not
+  restored while a login is under way, and the index sync skips its pass.
 - The order list is read by meaning rather than by one spelling. Ozon moved the
   item link from `order=` to `orderNumber=` and the status from «Получен» /
   «Отменён» to «Получено» / «Отменено»; every row then came back with no

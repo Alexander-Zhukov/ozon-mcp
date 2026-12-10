@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator
 from itertools import islice
 from typing import Final
 
-from ozon_mcp.dependencies import get_executor
+from ozon_mcp.dependencies import get_executor, get_session
 from ozon_mcp.errors import OzonError, SessionExpiredError
 from ozon_mcp.models.catalog import Tile
 from ozon_mcp.models.enums import IndexSource, OrderState
@@ -85,6 +85,11 @@ class IndexSync:
 
     def run_pass(self) -> bool:
         """One pass over every source; True when all of them finished."""
+        if get_session().logging_in:
+            # The browser is holding a login form; anything the pass asked for
+            # would be asked as a guest, and could cost the account owner a code.
+            logger.info("index sync skipped: a login is waiting for its code")
+            return False
         self._running.set()
         succeeded = False
         try:

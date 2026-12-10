@@ -118,3 +118,13 @@ def test_the_outcome_of_a_pass_is_exported(session: FakeSession, index_store: In
     _account(session, **{"/my/favorites": _unavailable})
     IndexSync(index_store).run_pass()
     assert INDEX_LAST_RUN_SUCCESS._value.get() == 0
+
+
+def test_a_pass_stays_out_of_the_way_of_a_login(session: FakeSession, index_store: IndexStore) -> None:
+    # The browser holds the form the one-time code goes into; a pass would ask its pages as a guest.
+    _account(session)
+    session.logging_in = True
+    assert IndexSync(index_store).run_pass() is False
+    assert session.fetched == []
+    session.logging_in = False
+    assert IndexSync(index_store).run_pass() is True

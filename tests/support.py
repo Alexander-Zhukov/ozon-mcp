@@ -31,6 +31,7 @@ class FakeSession:
         self.fetched: list[str] = []
         self.performed: list[tuple[str, Any]] = []
         self.posted: list[tuple[str, Any]] = []
+        self.logging_in = False
 
     def _match(self, table: dict[str, Any], key: str) -> Any:
         for pattern, answer in table.items():

@@ -253,7 +253,9 @@ class OzonSession:
         if not self._browser_is_signed_in():
             # A page signed the profile out; put the kept copy back rather than
             # asking the account owner for another code.
-            if self.restore_profile():
+            # Not while a login is under way: restoring closes the browser, and
+            # the browser is holding the form the one-time code goes into.
+            if not self._logging_in and self.restore_profile():
                 SESSION_BOOTSTRAPS.labels(reason="restored").inc()
                 self._launch_browser()
             if not self._browser_is_signed_in() and not self._logging_in:
@@ -630,6 +632,11 @@ class OzonSession:
             cookie = next((c for c in self._context.cookies() if c["name"] == "__Secure-user-id"), None)
             value = (cookie or {}).get("value")
             return str(value) if value and value != _GUEST_USER_ID else None
+
+    @property
+    def logging_in(self) -> bool:
+        """Whether a login has been started and is waiting for its one-time code."""
+        return self._logging_in
 
     def has_backup(self) -> bool:
         return (self._backup / "Default").exists()
