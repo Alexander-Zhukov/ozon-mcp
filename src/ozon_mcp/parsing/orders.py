@@ -216,14 +216,21 @@ def parse_orders(data: dict[str, Any]) -> list[Order]:
         )
         slot = _atom(left.get("subtitle"))
         postpay = _tagged(left, _POSTPAY_CELL_TAG)
+        order_state = _state(status)
+        # Only a finished row states a date that has happened. An order in flight
+        # prints its delivery window — «Доставим 6 – 16 декабря» — and read as a
+        # status date that lands a year in the past.
+        finished = order_state is not OrderState.ACTIVE
         orders.append(
             Order(
                 pickup=_atom(left.get("title")),
                 slot=slot,
                 delivery_eta=slot,
                 status=status,
-                state=_state(status),
-                date=next((parse_ru_date(text) for text in (status, slot) if parse_ru_date(text)), None),
+                state=order_state,
+                date=next((parse_ru_date(text) for text in (status, slot) if parse_ru_date(text)), None)
+                if finished
+                else None,
                 amount_due_at_pickup=_money((postpay or {}).get("rightBlock")),
                 items_count=len(products),
                 products=[_line(product) for product in products if isinstance(product, dict)],

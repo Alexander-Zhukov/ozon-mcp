@@ -88,3 +88,9 @@ def test_a_parcels_outcome_is_read_from_the_stem_too(status: str, *, received: b
     served = page()
     served["widgetStates"]["shipmentWidget-0-default-1"] = dumps(parcel)
     assert parse_order_products(served)[0].received is received
+
+
+@pytest.mark.parametrize("status", ["Доставим 6\u202f–\u202f16\xa0декабря", "Доставим завтра", "Можно забирать"])
+def test_an_order_in_flight_has_no_status_date(status: str) -> None:
+    # A delivery window is not a date the order was received on; read as one it lands a year back.
+    assert _parsed("/my/orderdetails/?orderNumber=44563249-0835", status).date is None

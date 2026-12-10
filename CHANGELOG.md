@@ -42,6 +42,9 @@ Notable changes are documented here. The format follows
   `order_number` and as `active`, so `list_orders` handed out nothing the other
   order tools could take and `bought_items` matched nothing. Both link forms are
   accepted and the status is matched by its stem.
+- An order still in flight has no `date`. Its row prints a delivery window —
+  «Доставим 6 – 16 декабря» — which was read as a status date and placed the
+  order a year in the past.
 
 ## [1.5.2] - 2026-12-10
 
