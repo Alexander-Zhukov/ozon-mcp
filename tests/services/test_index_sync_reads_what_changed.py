@@ -83,8 +83,8 @@ def test_what_was_read_is_searchable(session: FakeSession, index_store: IndexSto
     IndexSync(index_store).run_pass()
     hit = index.search_index("джоггеры", "bought").bought[0]
     assert (hit.order_number, hit.price_paid, hit.variant, hit.received) == (RECEIVED, "4 020 ₽", "Размер: 50", True)
-    assert hit.date is not None
-    assert hit.date.endswith("-08-11")
+    assert hit.status_date is not None
+    assert hit.status_date.endswith("-08-11")
     assert [hit.list_name for hit in index.search_index("мангал").saved] == ["На дачу"]
     assert index.search_index("сталь", "bought").bought[0].matched_in == "characteristics"
 
@@ -178,8 +178,8 @@ def test_an_order_part_delivered_is_dated_by_the_delivery_that_arrived(
     )
     IndexSync(index_store).run_pass()
     lines = {hit.sku: hit for hit in index.search_index(None, "bought").bought if hit.order_number == RECEIVED}
-    assert lines["200"].date is not None
-    assert lines["200"].date.endswith("-08-11")
+    assert lines["200"].status_date is not None
+    assert lines["200"].status_date.endswith("-08-11")
     assert (lines["200"].received, lines["250"].received) == (True, None)
 
 

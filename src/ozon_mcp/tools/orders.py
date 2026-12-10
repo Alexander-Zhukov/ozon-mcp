@@ -41,8 +41,10 @@ async def list_orders(
 
 @mcp.tool()
 async def order_products(order: OrderRef) -> list[OrderProduct]:
-    """Items of one order: sku, title, price paid, chosen variant, seller, a
-    product-card link — and the outcome of the parcel each item travelled in.
+    """Items of one order: sku, title, price paid, quantity, chosen variant,
+    seller, a product-card link, the day the order was placed (`ordered_at`) —
+    and the outcome of the parcel each item travelled in, with the day it was
+    received or cancelled (`status_date`).
     An order is delivered in parcels with separate fates: refusing an item at the
     pickup point cancels its parcel while the rest of the order is received, so
     `shipment_status` («Получен» / «Отменён») and `received` are per item, not per

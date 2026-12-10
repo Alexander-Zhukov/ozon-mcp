@@ -22,6 +22,7 @@ from ozon_mcp.utils.serde import dumps, loads
 _SCHEMA: Final = """
 CREATE TABLE IF NOT EXISTS orders (
     order_number TEXT PRIMARY KEY,
+    ordered_at TEXT,
     date TEXT,
     state TEXT NOT NULL,
     status TEXT,
@@ -40,6 +41,8 @@ CREATE TABLE IF NOT EXISTS order_items (
     price_kopecks INTEGER,
     shipment_status TEXT,
     received INTEGER,
+    quantity INTEGER,
+    status_date TEXT,
     url TEXT,
     search_text TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (order_number, sku, shipment_id)
@@ -95,6 +98,14 @@ CREATE TABLE IF NOT EXISTS sync_state (
 );
 """
 
+# The index is a copy, so a change of schema is not migrated: the tables are
+# dropped and the next pass reads the account again.
+_SCHEMA_VERSION: Final = 1
+_TABLES: Final = ("order_items", "orders", "saved_items", "lists", "purchases", "products", "sync_state")
+# When an order line happened, for filtering and ordering: the day the order was
+# placed, else the day its parcel settled, else the status date of its row.
+_BOUGHT_ON: Final = "COALESCE(o.ordered_at, i.status_date, o.date)"
+
 # The one list favorites are filed under; wishlists and selections have ids.
 FAVORITES_LIST_ID: Final = ""
 _BUSY_TIMEOUT_SECONDS: Final = 10.0
@@ -131,7 +142,11 @@ class IndexStore:
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
-            db.executescript(_SCHEMA)
+            if db.execute("PRAGMA user_version").fetchone()[0] != _SCHEMA_VERSION:
+                for table in _TABLES:
+                    db.execute(f"DROP TABLE IF EXISTS {table}")
+                db.executescript(_SCHEMA)
+                db.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
         # Orders, prices paid and wishlists: as private as the session itself.
         path.chmod(_FILE_MODE)
 
@@ -153,23 +168,25 @@ class IndexStore:
 
         The lines are replaced rather than merged: a parcel's status changes
         between two reads, and a line that left the order has to leave here too.
-        The date is kept when the new row carries none — a current-orders row
-        has no date, the archive row of the same order does.
+        The dates are kept when the new read carries none — a current-orders row
+        has no status date, the archive row of the same order does.
         """
+        ordered_at = next((item.ordered_at for item in items if item.ordered_at), None)
         with self._connect() as db:
             db.execute(
-                "INSERT INTO orders (order_number, date, state, status, detail_link, final, synced_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(order_number) DO UPDATE SET date = COALESCE(excluded.date, date), "
+                "INSERT INTO orders (order_number, ordered_at, date, state, status, detail_link, final, synced_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(order_number) DO UPDATE SET ordered_at = COALESCE(excluded.ordered_at, ordered_at), "
+                "date = COALESCE(excluded.date, date), "
                 "state = excluded.state, status = excluded.status, detail_link = excluded.detail_link, "
                 "final = excluded.final, synced_at = excluded.synced_at",
-                (number, row.date, str(row.state), row.status, row.detail_link, int(final), now()),
+                (number, ordered_at, row.date, str(row.state), row.status, row.detail_link, int(final), now()),
             )
             db.execute("DELETE FROM order_items WHERE order_number = ?", (number,))
             db.executemany(
                 "INSERT OR REPLACE INTO order_items (order_number, sku, shipment_id, title, variant, seller, "
-                "price_text, price_kopecks, shipment_status, received, url, search_text) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "price_text, price_kopecks, shipment_status, received, quantity, status_date, url, search_text) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         number,
@@ -182,6 +199,8 @@ class IndexStore:
                         to_kopecks(item.price),
                         item.shipment_status,
                         None if item.received is None else int(item.received),
+                        item.quantity,
+                        item.status_date,
                         item.url,
                         fold(item.title, item.variant, item.seller),
                     )
@@ -330,7 +349,8 @@ class IndexStore:
         with self._connect() as db:
             one = db.execute(
                 "SELECT (SELECT COUNT(*) FROM orders) AS orders, (SELECT COUNT(*) FROM order_items) AS order_items, "
-                "(SELECT MIN(date) FROM orders) AS orders_back_to, (SELECT COUNT(*) FROM purchases) AS purchases, "
+                "(SELECT MIN(COALESCE(ordered_at, date)) FROM orders) AS orders_back_to, "
+                "(SELECT COUNT(*) FROM purchases) AS purchases, "
                 "(SELECT COUNT(*) FROM saved_items) AS saved_items, "
                 "(SELECT COUNT(*) FROM products WHERE found = 1) AS products, "
                 f"(SELECT COUNT(*) FROM ({_ALL_SKUS}) s LEFT JOIN products p ON p.sku = s.sku "
@@ -362,20 +382,20 @@ class IndexStore:
         for clause, value in (
             ("i.price_kopecks >= ?", None if price_min is None else price_min * KOPECKS),
             ("i.price_kopecks <= ?", None if price_max is None else price_max * KOPECKS),
-            ("o.date >= ?", date_from),
-            ("o.date <= ?", date_to),
+            (f"{_BOUGHT_ON} >= ?", date_from),
+            (f"{_BOUGHT_ON} <= ?", date_to),
             ("i.received = ?", None if received is None else int(received)),
         ):
             if value is not None:
                 where.append(clause)
                 values.append(value)
         sql = (
-            "SELECT i.*, o.date, "
+            "SELECT i.*, o.ordered_at, COALESCE(i.status_date, o.date) AS settled_on, "
             f"{_matched_in(words, 'i.search_text')} AS matched_in "
             "FROM order_items i JOIN orders o ON o.order_number = i.order_number "
             "LEFT JOIN products p ON p.sku = i.sku "
             f"WHERE {' AND '.join(where) or '1'} "
-            "ORDER BY o.date IS NULL DESC, o.date DESC, i.order_number DESC, i.sku LIMIT ?"
+            f"ORDER BY {_BOUGHT_ON} IS NULL DESC, {_BOUGHT_ON} DESC, i.order_number DESC, i.sku LIMIT ?"
         )
         with self._connect() as db:
             return [dict(row) for row in db.execute(sql, (*_matched_values(words), *values, limit))]

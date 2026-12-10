@@ -28,7 +28,7 @@ def filled(index_store: IndexStore) -> IndexStore:
 
 def test_orders_come_newest_first_with_those_in_flight_on_top(filled: IndexStore) -> None:
     hits = index.search_index(None, "bought").bought
-    assert [(hit.order_number, hit.date) for hit in hits if hit.source is IndexSource.ORDER] == [
+    assert [(hit.order_number, hit.status_date) for hit in hits if hit.source is IndexSource.ORDER] == [
         ("1-0003", None),
         ("1-0002", "2026-08-11"),
         ("1-0002", "2026-08-11"),
@@ -73,7 +73,7 @@ def test_saved_items_are_filtered_on_their_listed_price(filled: IndexStore) -> N
         ("2024-07-03", "2026-08-10", []),
     ],
 )
-def test_the_date_filter_is_on_the_status_date(
+def test_without_an_order_date_the_window_falls_on_the_status_date(
     filled: IndexStore, date_from: str | None, date_to: str | None, orders: list[str]
 ) -> None:
     hits = index.search_index(None, date_from=date_from, date_to=date_to).bought
@@ -82,7 +82,7 @@ def test_the_date_filter_is_on_the_status_date(
 
 def test_a_date_leaves_out_everything_that_has_none(filled: IndexStore) -> None:
     answer = index.search_index(None, date_from="2020-01-01")
-    assert all(hit.source is IndexSource.ORDER and hit.date for hit in answer.bought)
+    assert all(hit.source is IndexSource.ORDER and hit.status_date for hit in answer.bought)
     assert answer.saved == []
 
 

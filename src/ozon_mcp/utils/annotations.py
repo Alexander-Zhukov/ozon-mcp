@@ -80,8 +80,9 @@ IsoDate = Annotated[
     Field(
         pattern=r"^\d{4}-\d{2}-\d{2}$",
         description=(
-            'A date as YYYY-MM-DD, e.g. "2026-07-01". For orders this is the date in the status — when it was '
-            "received or cancelled — because that is the only date the archive prints."
+            'A date as YYYY-MM-DD, e.g. "2026-07-01". For list_orders this is the date in the status — when it '
+            "was received or cancelled — because that is the only date the archive prints; for search_index it "
+            "is the day the order was placed."
         ),
     ),
 ]

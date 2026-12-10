@@ -88,30 +88,51 @@ def order_list(*rows: dict[str, Any], more: bool = False) -> dict[str, Any]:
 
 
 def shipment(
-    shipment_id: str, status: str, sku: str, title: str, price: str = "1 000 ₽", variant: str | None = None
+    shipment_id: str,
+    status: str,
+    sku: str,
+    title: str,
+    price: str = "1 000 ₽",
+    variant: str | None = None,
+    *,
+    tracked: tuple[str, ...] = (),
+    ordered: int | None = None,
 ) -> dict[str, Any]:
+    """A parcel; ``tracked`` are its tracking stamps, ``ordered`` the unix moment the order was placed."""
     product: dict[str, Any] = {
         "title": {"name": {"text": title}, "common": {"action": {"id": sku, "link": f"/product/{sku}/"}}},
         "price": {"price": [{"text": price}]},
     }
     if variant:
         product["attributes"] = [{"text": variant}]
+    status_line: dict[str, Any] = {"text": {"text": status, "testInfo": {"automatizationId": "shipment-status"}}}
+    if tracked:
+        status_line["timeline"] = {"steps": [{"title": {"text": "Событие"}, "subtitle": stamp} for stamp in tracked]}
+    header: list[dict[str, Any]] = [{"type": "textIcon", "textIcon": status_line}]
+    if ordered is not None:
+        link = f"https://ozon.ru/my/chat/?context=order&order_date={ordered}&shipment={shipment_id}"
+        header.append({"type": "buttons", "buttons": {"items": [{"common": {"action": {"link": link}}}]}})
     return {
         "shipmentId": shipment_id,
-        "header": [
-            {
-                "type": "textIcon",
-                "textIcon": {"text": {"text": status, "testInfo": {"automatizationId": "shipment-status"}}},
-            }
-        ],
+        "header": header,
         "items": [{"sellers": [{"name": "Продавец", "products": [product]}]}],
     }
 
 
-def order_page(*shipments: dict[str, Any]) -> dict[str, Any]:
+def order_page(
+    *shipments: dict[str, Any], title: str | None = None, repeat: dict[str, int] | None = None
+) -> dict[str, Any]:
+    """An order page: its parcels, its «Заказ от …» title, and what «Повторить заказ» would add."""
     served = page()
     for index, parcel in enumerate(shipments):
         served["widgetStates"][f"shipmentWidget-{index}-default-1"] = dumps(parcel)
+    if title:
+        served["widgetStates"]["titleWithTimer-1-default-1"] = dumps({"title": {"text": title}})
+    if repeat:
+        again = dumps({"products": [{"sku": sku, "quantity": quantity} for sku, quantity in repeat.items()]})
+        served["widgetStates"]["buttonsGroup-1-default-1"] = dumps({
+            "buttons": [{"title": "Повторить заказ", "common": {"action": {"params": {"data": again}}}}]
+        })
     return served
 
 
@@ -165,6 +186,9 @@ def line(
     seller: str | None = None,
     received: bool | None = True,
     shipment_id: str = "1",
+    quantity: int | None = None,
+    ordered_at: str | None = None,
+    status_date: str | None = None,
 ) -> OrderProduct:
     status = {True: "Получен", False: "Отменён", None: "В пути"}[received]
     return OrderProduct(
@@ -177,6 +201,9 @@ def line(
         shipment_id=shipment_id,
         shipment_status=status,
         received=received,
+        quantity=quantity,
+        ordered_at=ordered_at,
+        status_date=status_date,
     )
 
 

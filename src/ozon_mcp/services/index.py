@@ -63,6 +63,9 @@ def search_index(
     A word matches as a substring, in the row itself — title, variant, seller —
     or in the product's stored description and characteristics.
 
+    The date window is on the day the order was placed — the day its parcel
+    settled, where Ozon did not state the first.
+
     A date or an outcome exists only on an order line, so asking for either
     leaves out what cannot answer it: the saved lists, and the rows of
     «Купленные товары» with no indexed order behind them. Those rows are also
@@ -125,7 +128,9 @@ def _bought(row: dict[str, Any]) -> BoughtHit:
         variant=row["variant"],
         seller=row["seller"],
         order_number=row["order_number"],
-        date=row["date"],
+        quantity=row["quantity"],
+        ordered_at=row["ordered_at"],
+        status_date=row["settled_on"],
         price_paid=row["price_text"],
         shipment_status=row["shipment_status"],
         received=None if row["received"] is None else bool(row["received"]),

@@ -47,7 +47,7 @@ login — makes the others wait.
 | Tool | |
 |---|---|
 | `list_orders` | Orders (active / archive / all), each with its `order_number`, status, state, pickup point, slot, what is owed on collection and per-item payment state; optionally within an ISO date range |
-| `order_products` | Items of one order: sku, title, price paid, variant, seller, and each item's parcel status |
+| `order_products` | Items of one order: sku, title, price paid, quantity, variant, seller, the day it was ordered, and each item's parcel status with the day it settled |
 | `purchases` | Everything ever **ordered**, as product tiles; with a query, Ozon's own search over the whole history |
 | `bought_items` | What was actually received: the purchase list matched against the orders, with the coverage of the scan |
 | `list_returns` | Returns: number, date, status, amount, the products going back |
@@ -122,7 +122,7 @@ login — makes the others wait.
 
 | Tool | |
 |---|---|
-| `search_index` | Search what was bought and what is saved without asking Ozon: by words, price, status date and outcome |
+| `search_index` | Search what was bought and what is saved without asking Ozon: by words, price, the day ordered and outcome |
 | `indexed_product` | A product's stored description and characteristics, kept even after it leaves the sale |
 | `index_status` | What the index holds, how far back the orders reach, what is still to be read |
 | `sync_index` | Start a sync pass now instead of at the next interval |
@@ -245,8 +245,8 @@ copy in SQLite and searches that instead.
 
 | Table | Holds |
 |---|---|
-| `orders` | Order number, status date, state |
-| `order_items` | Per order line: sku, title, variant, seller, price paid, parcel, its outcome |
+| `orders` | Order number, the day it was placed, status date, state |
+| `order_items` | Per order line: sku, title, variant, seller, quantity, price paid, parcel, its outcome and the day it settled |
 | `purchases` | «Купленные товары»: sku, title, today's price |
 | `lists`, `saved_items` | Favorites, wishlists and selections with their products and listed prices |
 | `products` | Per sku: title, description, characteristics, whether it was on sale |
@@ -254,7 +254,9 @@ copy in SQLite and searches that instead.
 
 A query is split into words, and every word has to match as a substring,
 ignoring case and «ё»/«е» — in the title, the variant and the seller, or in the
-product's description and characteristics.
+product's description and characteristics. A date window is on the day the
+order was placed — taken from the order's own page, since the order list prints
+a status date only.
 
 A sync pass runs at start and then every `OZON_INDEX_REFRESH_SECONDS`. It reads
 the saved lists, the orders, «Купленные товары» and the product cards the index
@@ -387,9 +389,7 @@ The endpoint has no authentication: whoever reaches the port has the account.
   actually split across addresses.
 - `pay_order` cannot complete a card charge: that happens on Ozon's bank domain
   and needs banking credentials this server does not hold.
-- The local index does not store quantities or the date an order was placed:
-  the order pages state the status date only. A product card is read once and
-  not refreshed.
+- A product card in the local index is read once and not refreshed.
 - The index is filled from the pages the other tools read; a card Ozon no longer
   serves stays without a description, and its order line is still found by the
   order's own wording.

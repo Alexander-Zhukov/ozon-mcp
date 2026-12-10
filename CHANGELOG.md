@@ -16,8 +16,9 @@ Notable changes are documented here. The format follows
 - `search_index(query, scope, price_min, price_max, date_from, date_to,
   received, limit)`: every word has to match as a substring, ignoring case and
   «ё»/«е», in the title, the variant, the seller, or the product's description
-  and characteristics. Order lines carry the order number, the status date, the
-  price paid and the parcel's outcome; saved items carry the list and the listed
+  and characteristics. Order lines carry the order number, the day it was
+  ordered, the quantity, the price paid, the parcel's outcome and the day it
+  settled; the date window is on the day ordered; saved items carry the list and the listed
   price. Each answer includes `status` — how far back the orders reach and what
   is still unread.
 - `indexed_product(sku)`: the stored description and characteristics, which
@@ -30,6 +31,9 @@ Notable changes are documented here. The format follows
   account. Each request is its own job on the session thread,
   `OZON_INDEX_PAUSE_SECONDS` apart, so tool calls are not held for the length of
   a pass.
+- `order_products` states `quantity`, `ordered_at` — the day the order was
+  placed — and per parcel `status_date`, the day it was received or cancelled.
+  The order list prints none of the three; the order's own page does.
 - `session_status().index_enabled`, and the `[index_disabled]` error code.
 - `inspect_page(path, backend, widget, find)`, off unless `OZON_ENABLE_DEBUG=1`:
   a page as Ozon serves it, before any parser — its widgets, the strings holding

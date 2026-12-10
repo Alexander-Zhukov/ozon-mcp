@@ -95,6 +95,12 @@ class OrderProduct(OzonModel):
         default=None,
         description="True when the parcel was «Получен», False when «Отменён», None while it is still in flight.",
     )
+    quantity: int | None = Field(default=None, description="How many of it the order holds, when Ozon states it.")
+    ordered_at: str | None = Field(default=None, description="The day the order was placed, YYYY-MM-DD.")
+    status_date: str | None = Field(
+        default=None,
+        description="The day of the parcel's last tracking event once it is received or cancelled, YYYY-MM-DD.",
+    )
 
 
 class ReturnProduct(OzonModel):

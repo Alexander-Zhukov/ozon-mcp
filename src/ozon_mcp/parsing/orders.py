@@ -3,6 +3,8 @@
 import base64
 import datetime
 import re
+from collections.abc import Iterator
+from contextlib import suppress
 from typing import Any, Final
 
 from ozon_mcp.models.enums import OrderState
@@ -253,6 +255,67 @@ _RECEIVED_STATUS: Final = "Получен"
 _CANCELLED_STATUS: Final = "Отмен"
 
 
+# The page carries the moment the order was placed as a unix stamp in the links
+# of its parcels, and as «Заказ от 28 ноября» in its title; the stamp is exact.
+_ORDER_STAMP_RE: Final = re.compile(r"[?&]order_date=(\d{9,11})")
+_ORDER_TITLE_WIDGET: Final = "titleWithTimer"
+# «Повторить заказ» names every product of the order with how many were bought.
+_REPEAT_WIDGET: Final = "buttonsGroup"
+_TRACKING_DAY_RE: Final = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})")
+
+
+def _ordered_at(data: dict[str, Any]) -> str | None:
+    """The day the order was placed."""
+    for state in widgets_all(data, "shipmentWidget"):
+        for node in walk(state):
+            link = node.get("link")
+            stamp = _ORDER_STAMP_RE.search(link) if isinstance(link, str) else None
+            if stamp:
+                placed = datetime.datetime.fromtimestamp(int(stamp.group(1)), tz=datetime.UTC).astimezone()
+                return placed.date().isoformat()
+    title = widget(data, _ORDER_TITLE_WIDGET)
+    return parse_ru_date(_atom(title.get("title"))) if isinstance(title, dict) else None
+
+
+def _quantity_entries(node: Any) -> Iterator[tuple[str, int]]:
+    """Every (sku, quantity) pair under a node, looking inside JSON kept as a string."""
+    if isinstance(node, str):
+        if node.startswith("{"):
+            with suppress(ValueError):
+                yield from _quantity_entries(loads(node))
+    elif isinstance(node, list):
+        for entry in node:
+            yield from _quantity_entries(entry)
+    elif isinstance(node, dict):
+        quantity = node.get("quantity")
+        if node.get("sku") is not None and type(quantity) is int:
+            yield str(node["sku"]), quantity
+        for value in node.values():
+            yield from _quantity_entries(value)
+
+
+def _quantities(data: dict[str, Any]) -> dict[str, int]:
+    """How many of each product the order holds, from its «Повторить заказ» action."""
+    found: dict[str, int] = {}
+    for state in widgets_all(data, _REPEAT_WIDGET):
+        for sku, quantity in _quantity_entries(state):
+            found[sku] = found.get(sku, 0) + quantity
+    return found
+
+
+def _last_tracking_day(header: Any) -> str | None:
+    """The day of the parcel's latest tracking event, from its timeline."""
+    for steps in find_all(header, "steps"):
+        days = [
+            _TRACKING_DAY_RE.search(str(step.get("subtitle") or "")) for step in steps or [] if isinstance(step, dict)
+        ]
+        stamped = [day for day in days if day]
+        if stamped:
+            day, month, year = stamped[-1].groups()
+            return f"{year}-{month}-{day}"
+    return None
+
+
 def parse_order_products(data: dict[str, Any], order_number: str | None = None) -> list[OrderProduct]:
     """Products of an order-details page, read from their own fields.
 
@@ -272,9 +335,13 @@ def parse_order_products(data: dict[str, Any], order_number: str | None = None) 
     """
     products: list[OrderProduct] = []
     seen: set[tuple[str, str]] = set()
+    ordered_at = _ordered_at(data)
+    quantities = _quantities(data)
     for state in widgets_all(data, "shipmentWidget"):
         shipment_id = str(state.get("shipmentId") or "") or None
         status = _tagged_text(state.get("header") or [], _SHIPMENT_STATUS_TAG)
+        # A parcel still moving has a latest event too, but it is not an outcome.
+        settled_on = _last_tracking_day(state.get("header") or []) if _received(status) is not None else None
         for item in state.get("items") or []:
             if not isinstance(item, dict):
                 continue
@@ -308,6 +375,9 @@ def parse_order_products(data: dict[str, Any], order_number: str | None = None) 
                             shipment_id=shipment_id,
                             shipment_status=status,
                             received=_received(status),
+                            quantity=quantities.get(sku),
+                            ordered_at=ordered_at,
+                            status_date=settled_on,
                         )
                     )
     return products

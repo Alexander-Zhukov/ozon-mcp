@@ -22,9 +22,11 @@ class BoughtHit(OzonModel):
     variant: str | None = Field(default=None, description="The chosen variant as Ozon prints it on the order.")
     seller: str | None = None
     order_number: str | None = None
-    date: str | None = Field(
+    quantity: int | None = Field(default=None, description="How many of it the order holds, when Ozon states it.")
+    ordered_at: str | None = Field(default=None, description="The day the order was placed, YYYY-MM-DD.")
+    status_date: str | None = Field(
         default=None,
-        description="The order's status date, YYYY-MM-DD — when it was received or cancelled. None while in flight.",
+        description="The day the parcel was received or cancelled, YYYY-MM-DD. None while it is in flight.",
     )
     price_paid: str | None = Field(default=None, description="What was paid for this line, as Ozon renders it.")
     price_now: str | None = Field(
@@ -86,7 +88,7 @@ class IndexStatus(OzonModel):
         default=False, description="Whether the whole order archive has been read at least once."
     )
     orders_back_to: str | None = Field(
-        default=None, description="Status date of the oldest indexed order; nothing older has been read yet."
+        default=None, description="Day the oldest indexed order was placed; nothing older has been read yet."
     )
     purchases: int = Field(default=0, description="Rows of «Купленные товары».")
     saved_items: int = Field(default=0, description="Rows across favorites, wishlists and selections.")
