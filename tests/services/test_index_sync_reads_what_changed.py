@@ -123,6 +123,70 @@ def test_an_order_in_flight_is_read_again_until_it_settles(session: FakeSession,
     assert _asked(session, f"order={IN_FLIGHT}") == 0
 
 
+def test_an_order_is_settled_only_when_every_parcel_is(session: FakeSession, index_store: IndexStore) -> None:
+    # The archive row says «Получено» about one delivery group; the other parcel of the order is still on its way.
+    _account(session)
+    split = order_page(
+        shipment("2", "Получен", "200", "Джоггеры", "4 020 ₽"),
+        shipment("5", "В службе доставки", "250", "Ремень", "700 ₽"),
+    )
+    override(session, {f"order={RECEIVED}": split})
+    sync = IndexSync(index_store)
+    sync.run_pass()
+    assert {
+        hit.sku: hit.received for hit in index.search_index(None, "bought").bought if hit.order_number == RECEIVED
+    } == {
+        "200": True,
+        "250": None,
+    }
+
+    session.fetched.clear()
+    sync.run_pass()
+    assert _asked(session, f"order={RECEIVED}") == 1, "an order with a parcel in flight was not read again"
+    assert _asked(session, f"order={OLD}") == 0
+
+    override(
+        session,
+        {
+            f"order={RECEIVED}": order_page(
+                shipment("2", "Получен", "200", "Джоггеры", "4 020 ₽"),
+                shipment("5", "Получен", "250", "Ремень", "700 ₽"),
+            )
+        },
+    )
+    sync.run_pass()
+    session.fetched.clear()
+    sync.run_pass()
+    assert _asked(session, f"order={RECEIVED}") == 0
+    assert index.search_index("ремень").bought[0].received is True
+
+
+def test_an_order_without_lines_goes_by_the_rows_word(session: FakeSession, index_store: IndexStore) -> None:
+    _account(session)
+    override(session, {f"order={OLD}": order_page()})
+    sync = IndexSync(index_store)
+    sync.run_pass()
+    session.fetched.clear()
+    sync.run_pass()
+    assert _asked(session, f"order={OLD}") == 0
+    assert index.index_status().orders == 3
+
+
+def test_rows_without_an_order_number_are_an_error_not_an_empty_archive(
+    session: FakeSession, index_store: IndexStore
+) -> None:
+    _account(session)
+    unreadable = order_row("0902", "Получено 11 августа")
+    unreadable["rightBlock"] = {"products": {"products": []}}
+    override(session, {"selectedTab=archive": order_list(unreadable)})
+    assert IndexSync(index_store).run_pass() is False
+    status = index.index_status()
+    assert status.orders_complete is False
+    orders_state = next(state for state in status.sources if state.source == "orders")
+    assert orders_state.error is not None
+    assert "no order number" in orders_state.error
+
+
 def test_a_caught_up_archive_is_left_at_the_first_known_page(session: FakeSession, index_store: IndexStore) -> None:
     _account(session)
     sync = IndexSync(index_store)

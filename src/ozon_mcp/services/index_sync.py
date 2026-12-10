@@ -216,8 +216,16 @@ class IndexSync:
         return True
 
     def _index_order(self, number: str, row: Order) -> None:
+        """Read one order and store it, settled or not.
+
+        An order is settled when every parcel of it is: a row is one delivery
+        group, so «Получено» on a row says one parcel arrived while the rest of
+        the same order may still be on its way. With no lines to judge by, the
+        row's own word is taken.
+        """
         items = self._call(lambda: catalog.order_products(number))
-        self._store.put_order(number, row, items, final=row.state is not OrderState.ACTIVE)
+        final = all(item.received is not None for item in items) if items else row.state is not OrderState.ACTIVE
+        self._store.put_order(number, row, items, final=final)
 
     def _sync_purchases(self) -> bool:
         self._store.replace_purchases(self._tiles(catalog.purchases_path()))
@@ -254,4 +262,16 @@ class IndexSync:
 
 
 def _numbers(row: Order) -> list[str]:
-    return row.order_numbers or ([row.order_number] if row.order_number else [])
+    """The orders a row is about.
+
+    A row that names none is a page this server no longer reads correctly, and
+    skipping it would end the pass with an index that looks complete and holds
+    no orders — so it is an error, not an empty row.
+    """
+    numbers: list[str] = list(row.order_numbers)
+    if not numbers and row.order_number:
+        numbers = [row.order_number]
+    if not numbers:
+        msg = "an order row carries no order number — Ozon has changed the order list, and the orders were not indexed"
+        raise OzonError(msg)
+    return numbers

@@ -95,7 +95,8 @@ def parse_ru_date(text: object, *, upcoming: bool = False) -> str | None:
 
 # An order number as Ozon writes it: "44563249-0877".
 ORDER_NUMBER_RE: Final = re.compile(r"\d{6,}-\d{3,}")
-_ORDER_PARAM_RE: Final = re.compile(r"[?&]order=(\d{6,}-\d{3,})")
+# Ozon has written the parameter both ways: "order=" and, later, "orderNumber=".
+_ORDER_PARAM_RE: Final = re.compile(r"[?&]order(?:Number)?=(\d{6,}-\d{3,})")
 
 
 def order_numbers_in(row: Any) -> list[str]:
@@ -127,7 +128,9 @@ _ITEM_QUANTITY_TAG: Final = "itemQuantity"
 _ITEM_STORAGE_TAG: Final = "postingPvzExpiration"
 _PAID_BADGE: Final = "Оплачен"
 # Ozon's status vocabulary; anything else («В пути», «Можно забирать») is active.
-_TERMINAL_STATUSES: Final = {"Получен": OrderState.RECEIVED, "Отменён": OrderState.CANCELLED}
+# Matched by stem: the word is declined to fit what it describes — «Получен» for
+# an order, «Получено» for a delivery group — and has been reworded before.
+_TERMINAL_STEMS: Final = (("Получен", OrderState.RECEIVED), ("Отмен", OrderState.CANCELLED))
 
 
 def _atom(value: Any) -> str | None:
@@ -171,7 +174,9 @@ def _money(node: Any) -> str | None:
 
 def _state(status: str | None) -> OrderState:
     first = (status or "").split()
-    return _TERMINAL_STATUSES.get(first[0], OrderState.ACTIVE) if first else OrderState.ACTIVE
+    if not first:
+        return OrderState.ACTIVE
+    return next((state for stem, state in _TERMINAL_STEMS if first[0].startswith(stem)), OrderState.ACTIVE)
 
 
 def _line(product: dict[str, Any]) -> OrderLine:
@@ -237,7 +242,8 @@ _PRODUCT_LINK_RE: Final = re.compile(r"/product/(?:[a-z0-9\-]+-)?(\d{6,})")
 # Each parcel states its own outcome in its header, and Ozon tags it.
 _SHIPMENT_STATUS_TAG: Final = "shipment-status"
 _RECEIVED_STATUS: Final = "Получен"
-_CANCELLED_STATUS: Final = "Отменён"
+# Stems, for the same reason as on the order list: «Отменён» / «Отменено».
+_CANCELLED_STATUS: Final = "Отмен"
 
 
 def parse_order_products(data: dict[str, Any], order_number: str | None = None) -> list[OrderProduct]:

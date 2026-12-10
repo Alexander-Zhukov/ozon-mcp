@@ -34,6 +34,15 @@ Notable changes are documented here. The format follows
 - Metrics `ozon_mcp_index_last_success_timestamp_seconds`,
   `ozon_mcp_index_last_run_success` and `ozon_mcp_index_rows{table}`.
 
+### Changed
+
+- The order list is read by meaning rather than by one spelling. Ozon moved the
+  item link from `order=` to `orderNumber=` and the status from «Получен» /
+  «Отменён» to «Получено» / «Отменено»; every row then came back with no
+  `order_number` and as `active`, so `list_orders` handed out nothing the other
+  order tools could take and `bought_items` matched nothing. Both link forms are
+  accepted and the status is matched by its stem.
+
 ## [1.5.2] - 2026-12-10
 
 ### Changed
