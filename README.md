@@ -47,7 +47,7 @@ login — makes the others wait.
 | Tool | |
 |---|---|
 | `list_orders` | Orders (active / archive / all), each with its `order_number`, status, state, pickup point, slot, what is owed on collection and per-item payment state; optionally within an ISO date range |
-| `order_products` | Items of one order: sku, title, price paid, variant, seller, and each item's parcel status |
+| `order_products` | Items of one order: sku, title, price paid, quantity, variant, seller, the day it was ordered, and each item's parcel status with the day it settled |
 | `purchases` | Everything ever **ordered**, as product tiles; with a query, Ozon's own search over the whole history |
 | `bought_items` | What was actually received: the purchase list matched against the orders, with the coverage of the scan |
 | `list_returns` | Returns: number, date, status, amount, the products going back |
@@ -118,10 +118,20 @@ login — makes the others wait.
 | `get_finances` | Ozon Card balance and total points |
 | `get_points` | Points by type, burning points, per-store seller bonuses |
 
+**Local index** — off unless `OZON_INDEX_ENABLED=1`
+
+| Tool | |
+|---|---|
+| `search_index` | Search what was bought and what is saved without asking Ozon: by words, price, the day ordered and outcome |
+| `indexed_product` | A product's stored description and characteristics, kept even after it leaves the sale |
+| `index_status` | What the index holds, how far back the orders reach, what is still to be read |
+| `sync_index` | Start a sync pass now instead of at the next interval |
+
 Changing the account is off by default. `OZON_ENABLE_WRITES=1` allows the cart,
 favorites, lists and cancellations; `OZON_ENABLE_ORDERS=1` allows `place_order`
 and is separate because it spends money. `session_status` reports both, so a
-caller can plan around them instead of finding out halfway through.
+caller can plan around them instead of finding out halfway through. It reports
+`index_enabled` the same way.
 
 ## What a caller needs to know
 
@@ -211,12 +221,61 @@ the bank. `pay_order` drives the payment to that point and reports what remains:
 the amount, how much to top the card up by, and the page to finish at.
 Pay-on-delivery avoids the whole thing.
 
+**An index answer is as complete as the index.** `search_index` returns its
+`status` with every answer: `orders_complete` false means the order archive has
+not been read to its end, and `orders_back_to` is how far it reaches — so
+"not found" means "not found that far back". A product listed under source
+`purchases` is a row of «Купленные товары» with no indexed order behind it: a
+name and today's price, not proof it was received. Prices of saved items are as
+of the list's last sync.
+
 **Errors carry a code as well as a sentence** — `[rate_limited]`,
 `[session_expired]`, `[writes_disabled]`, `[orders_disabled]`,
-`[total_mismatch]`, `[upstream_unavailable]`. Branch on the code; the sentence is
+`[index_disabled]`, `[total_mismatch]`, `[upstream_unavailable]`. Branch on the code; the sentence is
 written to be relayed to a person. A failure never arrives as an empty result: a
 502 or a timeout raises, because "no orders" and "Ozon did not answer" are
 different answers.
+
+## Local index
+
+"Did I buy this, when, and what did I pay" is slow to ask Ozon: «Купленные
+товары» has the names but no dates, prices paid or outcomes, and those live in
+the orders, one request each. With `OZON_INDEX_ENABLED=1` the server keeps a
+copy in SQLite and searches that instead.
+
+| Table | Holds |
+|---|---|
+| `orders` | Order number, the day it was placed, status date, state |
+| `order_items` | Per order line: sku, title, variant, seller, quantity, price paid, parcel, its outcome and the day it settled |
+| `purchases` | «Купленные товары»: sku, title, today's price |
+| `lists`, `saved_items` | Favorites, wishlists and selections with their products and listed prices |
+| `products` | Per sku: title, description, characteristics, whether it was on sale |
+| `sync_state` | Per source: last successful sync, whether it reached the end, the last error |
+
+A query is split into words, and every word has to match as a substring,
+ignoring case and «ё»/«е» — in the title, the variant and the seller, or in the
+product's description and characteristics. A date window is on the day the
+order was placed — taken from the order's own page, since the order list prints
+a status date only.
+
+A sync pass runs at start and then every `OZON_INDEX_REFRESH_SECONDS`. It reads
+the saved lists, the orders, «Купленные товары» and the product cards the index
+lacks. An order whose outcome is settled is opened once and a product card is
+read once, so the first pass is the long one — a request per order and two per
+product, a pause apart — and every later pass reads what changed: orders still in flight, new archive rows
+down to the first known page, the lists, and the cards of new products. A pass
+that was interrupted resumes from what the index already holds.
+
+Every request of a pass is a job of its own on the session's worker thread,
+`OZON_INDEX_PAUSE_SECONDS` apart, so a tool call waits for one request at most
+while a pass is running. `search_index`, `indexed_product` and `index_status` do
+not use that thread and answer during a pass.
+
+The saved lists are mirrored: a product taken out of a list, or a list deleted,
+leaves the index on the next pass. Order lines and product cards are kept.
+
+The file holds orders, prices paid and wishlists in plain text. It is created
+with mode `0600` beside the profile and is as private as the profile.
 
 ## Configuration
 
@@ -229,6 +288,12 @@ different answers.
 | `OZON_ENABLE_WRITES` | `0` | Allow cart / favorites / list / cancellation changes |
 | `OZON_ENABLE_ORDERS` | `0` | Allow `place_order` — spends money |
 | `OZON_MONITOR_STORE` | `/data/price_history.json` | Favorites price-history file |
+| `OZON_ENABLE_DEBUG` | `0` | Allow `inspect_page` — raw widget states of any page of the account |
+| `OZON_INDEX_ENABLED` | `0` | Keep the local index and sync it in the background |
+| `OZON_INDEX_PATH` | `/data/index.sqlite` | SQLite file of the local index |
+| `OZON_INDEX_REFRESH_SECONDS` | `21600` | Wait after a finished sync pass before the next |
+| `OZON_INDEX_RETRY_SECONDS` | `900` | Wait after a failed sync pass before the next |
+| `OZON_INDEX_PAUSE_SECONDS` | `1` | Wait between two index requests to Ozon |
 | `OZON_REQUEST_TIMEOUT` | `30` | Seconds for one HTTP call |
 | `OZON_REQUEST_ATTEMPTS` | `3` | Attempts before a call is reported as failed |
 | `OZON_RETRY_BACKOFF_SECONDS` | `1` | Base wait between attempts, doubled and jittered |
@@ -273,7 +338,19 @@ uv run python -m ozon_mcp   # needs a display or Xvfb
 
 Under `http` and `sse` the same port serves Prometheus metrics at `/metrics`: upstream
 request outcomes and latency, antibot re-challenges, session bootstraps, browser
-state.
+state, and for the local index the time and outcome of the last sync pass and
+the rows per table.
+
+## When Ozon changes a page
+
+The parsers read a widget by name and a field by key, and Ozon renames both
+without notice. Nothing fails when it does: the tool answers with nothing, or
+with a field left empty. With `OZON_ENABLE_DEBUG=1` the server offers
+`inspect_page(path, backend, widget, find)`, which returns a page before any
+parser: the widgets it holds, the strings containing a given text with the
+widget each sits in, and the raw state of one widget. It uses the session the
+server already has, so nothing else has to touch the profile. Leave it off
+otherwise — it reads whatever page the caller names.
 
 ## Session lifetime
 
@@ -283,7 +360,16 @@ balances, no explanation — so every tool raises instead of answering,
 restore it with a one-time code that only the account owner receives.
 
 A profile known to be signed in is copied, and a sign-out is recovered from
-that copy automatically, so in most cases nobody is asked for a code.
+that copy automatically, so in most cases nobody is asked for a code. The copy
+is taken at login: Ozon's refresh tokens are single-use, so one that is weeks
+old restores a session that is no longer valid.
+
+**Let the server stop on its own.** The tokens Ozon rotates during a run reach
+the disk when Chromium closes, and the server closes it once it is told to stop
+— after up to five seconds for open connections and however long the browser
+takes. A container killed sooner comes back signed out. Docker's default stop
+timeout is ten seconds; give it more (`stop_grace_period: 60s`, or
+`docker stop -t 60`).
 
 ## Several agents at once
 
@@ -312,6 +398,15 @@ The endpoint has no authentication: whoever reaches the port has the account.
   actually split across addresses.
 - `pay_order` cannot complete a card charge: that happens on Ozon's bank domain
   and needs banking credentials this server does not hold.
+- A product card in the local index is read once and not refreshed.
+- `quantity` is known only for products Ozon still offers to reorder: it is read
+  from the order's «Повторить заказ» action, and a product no longer on sale is
+  not in it.
+- A selection can state more products than it serves — the count includes ones
+  Ozon no longer shows.
+- The index is filled from the pages the other tools read; a card Ozon no longer
+  serves stays without a description, and its order line is still found by the
+  order's own wording.
 - Placing an order spends real money, and is gated separately from every other
   write.
 

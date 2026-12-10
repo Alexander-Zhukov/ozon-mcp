@@ -4,6 +4,74 @@ Notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow
 [SemVer](https://semver.org/).
 
+## [1.6.0] - 2026-12-10
+
+### Added
+
+- **A local index of the account**, off unless `OZON_INDEX_ENABLED=1`. Orders
+  with their lines, «Купленные товары», favorites, wishlists, selections and
+  product cards are copied into SQLite and searched there, without a request to
+  Ozon. Answering "did I buy this, when and for how much" took a walk over the
+  orders, one request each; it now takes a query.
+- `search_index(query, scope, price_min, price_max, date_from, date_to,
+  received, limit)`: every word has to match as a substring, ignoring case and
+  «ё»/«е», in the title, the variant, the seller, or the product's description
+  and characteristics. Order lines carry the order number, the day it was
+  ordered, the quantity, the price paid, the parcel's outcome and the day it
+  settled; the date window is on the day ordered; saved items carry the list and the listed
+  price. Each answer includes `status` — how far back the orders reach and what
+  is still unread.
+- `indexed_product(sku)`: the stored description and characteristics, which
+  outlive the product's card on Ozon.
+- `index_status()` and `sync_index()`: what the index holds, and a sync pass on
+  request.
+- Background sync: a pass at start and every `OZON_INDEX_REFRESH_SECONDS`
+  (`OZON_INDEX_RETRY_SECONDS` after a failed one). A settled order is opened
+  once and a product card read once, so only the first pass reads the whole
+  account. Each request is its own job on the session thread,
+  `OZON_INDEX_PAUSE_SECONDS` apart, so tool calls are not held for the length of
+  a pass.
+- `order_products` states `quantity`, `ordered_at` — the day the order was
+  placed — and per parcel `status_date`, the day it was received or cancelled.
+  The order list prints none of the three; the order's own page does.
+- `session_status().index_enabled`, and the `[index_disabled]` error code.
+- `inspect_page(path, backend, widget, find)`, off unless `OZON_ENABLE_DEBUG=1`:
+  a page as Ozon serves it, before any parser — its widgets, the strings holding
+  a given text, the raw state of one widget. For finding what Ozon renamed when
+  a tool starts answering with nothing.
+- Metrics `ozon_mcp_index_last_success_timestamp_seconds`,
+  `ozon_mcp_index_last_run_success` and `ozon_mcp_index_rows{table}`.
+
+### Changed
+
+- The session is closed when the server stops. Chromium writes its cookie jar
+  out on exit, and the browser was being closed from a thread Playwright does
+  not answer to, so it was killed with the process and every token rotated
+  since it last closed was lost: a server that had been busy for hours came
+  back from a restart signed out. Open connections now get five seconds to
+  finish, then the browser is closed on its own thread.
+- A login that is waiting for its code keeps its browser. A signed-out profile
+  is put back from the kept copy, which closes the browser — and between
+  `start_login` and `submit_login_code` the browser is holding the form the
+  code goes into, so any call arriving in that window closed it. The copy is not
+  restored while a login is under way, and the index sync skips its pass.
+- The order list is read by meaning rather than by one spelling. Ozon moved the
+  item link from `order=` to `orderNumber=` and the status from «Получен» /
+  «Отменён» to «Получено» / «Отменено»; every row then came back with no
+  `order_number` and as `active`, so `list_orders` handed out nothing the other
+  order tools could take and `bought_items` matched nothing. Both link forms are
+  accepted and the status is matched by its stem.
+- The order archive is paged again. Its "load more" cursor was renamed from
+  `archiveOrdersStart` to `archive_page_offset`, and with the old name alone
+  the archive ended at its first page — 27 orders of several hundred.
+- A selection longer than one page is read whole. Its product container is
+  continued by a cursor on the last product served; asked for by page number
+  alone it answers with the first page again, so `selection_products` stopped
+  at ten.
+- An order still in flight has no `date`. Its row prints a delivery window —
+  «Доставим 6 – 16 декабря» — which was read as a status date and placed the
+  order a year in the past.
+
 ## [1.5.2] - 2026-12-10
 
 ### Changed

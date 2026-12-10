@@ -60,3 +60,25 @@ def test_the_walk_stops_once_a_page_is_wholly_older(session: FakeSession) -> Non
 def test_a_row_without_a_date_is_outside_the_window(session: FakeSession) -> None:
     session.pages = {"/my/orderlist": _archive([_row("0100", "Получен")], more=False)}
     assert orders.list_orders("completed", limit=10, date_from="2024-07-01", date_to="2024-07-31") == []
+
+
+def test_the_cursor_is_followed_under_either_of_its_names(session: FakeSession) -> None:
+    # Ozon renamed it in place; with the old name alone the archive ended at its first page.
+    first = page(orderList={"ordersV2": [_row("0900", "Получено 24 августа")]})
+    first["widgetStates"]["paginator-1-default-1"] = dumps({
+        "nextPage": (
+            "/my/orderlist?archive_orders_state_change_moment=1793551343237886000&archive_page_offset=50578886961"
+            "&layout_container=order-list-desktop&layout_page_index=2&pageIndex=2&selectedTab=archive"
+        )
+    })
+    first["widgetStates"]["paginator-2-default-1"] = dumps({
+        "nextPage": "/my/orderlist?layout_container=recommendations&layout_page_index=2&selectedTab=archive"
+    })
+    session.pages = {"archive_page_offset": OLDER, "/my/orderlist": first}
+    found = orders.list_orders("completed", limit=10)
+    assert len(found) == 2
+    assert found[-1].date == "2024-05-12"
+    followed = [url for url in session.fetched if "archive_page_offset" in url]
+    assert len(followed) == 1
+    assert "layout_container=order-list-desktop" in followed[0]
+    assert not any("recommendations" in url for url in session.fetched)

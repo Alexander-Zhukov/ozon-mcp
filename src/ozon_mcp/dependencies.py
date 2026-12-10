@@ -6,8 +6,14 @@ import contextlib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
+from typing import TYPE_CHECKING
 
 from ozon_mcp.session.transport import OzonSession
+from ozon_mcp.settings import get_settings
+
+if TYPE_CHECKING:
+    from ozon_mcp.services.index_store import IndexStore
+    from ozon_mcp.services.index_sync import IndexSync
 
 
 @cache
@@ -41,6 +47,38 @@ def get_executor() -> ThreadPoolExecutor:
     reuse. One worker also serialises access, matching the session's own lock.
     """
     return ThreadPoolExecutor(max_workers=1, thread_name_prefix="ozon-session")
+
+
+def close_session() -> None:
+    """Close the session before the process exits, on the thread that owns the browser.
+
+    Chromium writes its cookie jar out when it shuts down, and Playwright's
+    objects answer only to the thread that made them. The exit hook in
+    ``get_session`` runs on the main thread, after the worker is gone, so the
+    browser it tried to close stayed open and was killed with the process —
+    and every token rotated since the browser last closed went with it. A
+    server that had been busy for hours lost its login to a routine restart.
+    """
+    if not get_session.cache_info().currsize:
+        return
+    with contextlib.suppress(Exception):
+        get_executor().submit(get_session().close).result(timeout=get_settings().browser_timeout)
+
+
+@cache
+def get_index_store() -> "IndexStore":
+    """The local index file, created on first use."""
+    from ozon_mcp.services.index_store import IndexStore  # ruff: ignore[import-outside-top-level] - avoids a cycle
+
+    return IndexStore(get_settings().index_path)
+
+
+@cache
+def get_index_sync() -> "IndexSync":
+    """The background sync of the local index; started by the entrypoint."""
+    from ozon_mcp.services.index_sync import IndexSync  # ruff: ignore[import-outside-top-level] - avoids a cycle
+
+    return IndexSync(get_index_store())
 
 
 async def run_blocking[T](work: Callable[[], T]) -> T:

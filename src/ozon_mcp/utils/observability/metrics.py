@@ -39,6 +39,23 @@ BROWSER_ACTIVE: Final = Gauge(
 )
 
 
+INDEX_LAST_SUCCESS: Final = Gauge(
+    "ozon_mcp_index_last_success_timestamp_seconds",
+    "When the last index sync pass finished without an error.",
+)
+
+INDEX_LAST_RUN_SUCCESS: Final = Gauge(
+    "ozon_mcp_index_last_run_success",
+    "1 when the last index sync pass finished without an error, 0 otherwise.",
+)
+
+INDEX_ROWS: Final = Gauge(
+    "ozon_mcp_index_rows",
+    "Rows the local index holds, by table.",
+    ["table"],
+)
+
+
 def metrics_endpoint(_request: Request) -> Response:
     """Scrape endpoint; sync so Starlette runs the blocking encode off the loop."""
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)

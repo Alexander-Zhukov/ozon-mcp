@@ -1,6 +1,6 @@
 [project]
 name = "ozon-mcp"
-version = "1.5.2"
+version = "1.6.0"
 description = "Model Context Protocol server for the ozon.ru buyer account: orders, cart, favorites, product cards, purchase history and catalog search over the internal composer-api."
 readme = "README.md"
 license = { text = "MIT" }
@@ -79,6 +79,7 @@ ignore = [
     "missing-blank-line-after-summary",
     "non-imperative-mood",
     "docstring-missing-returns",
+    "docstring-missing-yields",
     "docstring-missing-exception",
     # Ozon widget JSON is genuinely `Any`
     "any-type",
@@ -119,6 +120,9 @@ ignore = [
 # Binding all interfaces is the point: the container's port mapping decides what
 # is actually reachable.
 "src/ozon_mcp/settings.py" = ["hardcoded-bind-all-interfaces"]
+# Every value is bound; what is interpolated is clause text assembled from
+# constants in the same module, which a bound parameter cannot carry.
+"src/ozon_mcp/services/index_store.py" = ["hardcoded-sql-expression"]
 # blind-except: any upstream failure is retried the same way, so the exception
 # type carries no decision. no-self-use: _sleep_before_retry is the seam the
 # transport tests replace, so it stays an instance method.

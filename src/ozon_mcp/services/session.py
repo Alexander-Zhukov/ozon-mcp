@@ -30,12 +30,14 @@ def session_status() -> SessionStatus:
             backup_available=backup,
             writes_enabled=settings.enable_writes,
             orders_enabled=settings.enable_orders,
+            index_enabled=settings.index_enabled,
         )
     return SessionStatus(
         signed_in=False,
         backup_available=backup,
         writes_enabled=settings.enable_writes,
         orders_enabled=settings.enable_orders,
+        index_enabled=settings.index_enabled,
         detail=(
             "signed out; a kept profile copy is tried automatically on the next call"
             if backup
@@ -65,6 +67,7 @@ def submit_login_code(code: str) -> SessionStatus:
             detail="the code was not accepted; request a new one with start_login()",
             writes_enabled=settings.enable_writes,
             orders_enabled=settings.enable_orders,
+            index_enabled=settings.index_enabled,
         )
     return SessionStatus(
         signed_in=True,
@@ -73,4 +76,5 @@ def submit_login_code(code: str) -> SessionStatus:
         detail="signed in; the profile was backed up",
         writes_enabled=settings.enable_writes,
         orders_enabled=settings.enable_orders,
+        index_enabled=settings.index_enabled,
     )

@@ -3,6 +3,8 @@
 import base64
 import datetime
 import re
+from collections.abc import Iterator
+from contextlib import suppress
 from typing import Any, Final
 
 from ozon_mcp.models.enums import OrderState
@@ -95,7 +97,8 @@ def parse_ru_date(text: object, *, upcoming: bool = False) -> str | None:
 
 # An order number as Ozon writes it: "44563249-0877".
 ORDER_NUMBER_RE: Final = re.compile(r"\d{6,}-\d{3,}")
-_ORDER_PARAM_RE: Final = re.compile(r"[?&]order=(\d{6,}-\d{3,})")
+# Ozon has written the parameter both ways: "order=" and, later, "orderNumber=".
+_ORDER_PARAM_RE: Final = re.compile(r"[?&]order(?:Number)?=(\d{6,}-\d{3,})")
 
 
 def order_numbers_in(row: Any) -> list[str]:
@@ -127,7 +130,9 @@ _ITEM_QUANTITY_TAG: Final = "itemQuantity"
 _ITEM_STORAGE_TAG: Final = "postingPvzExpiration"
 _PAID_BADGE: Final = "Оплачен"
 # Ozon's status vocabulary; anything else («В пути», «Можно забирать») is active.
-_TERMINAL_STATUSES: Final = {"Получен": OrderState.RECEIVED, "Отменён": OrderState.CANCELLED}
+# Matched by stem: the word is declined to fit what it describes — «Получен» for
+# an order, «Получено» for a delivery group — and has been reworded before.
+_TERMINAL_STEMS: Final = (("Получен", OrderState.RECEIVED), ("Отмен", OrderState.CANCELLED))
 
 
 def _atom(value: Any) -> str | None:
@@ -171,7 +176,9 @@ def _money(node: Any) -> str | None:
 
 def _state(status: str | None) -> OrderState:
     first = (status or "").split()
-    return _TERMINAL_STATUSES.get(first[0], OrderState.ACTIVE) if first else OrderState.ACTIVE
+    if not first:
+        return OrderState.ACTIVE
+    return next((state for stem, state in _TERMINAL_STEMS if first[0].startswith(stem)), OrderState.ACTIVE)
 
 
 def _line(product: dict[str, Any]) -> OrderLine:
@@ -211,14 +218,21 @@ def parse_orders(data: dict[str, Any]) -> list[Order]:
         )
         slot = _atom(left.get("subtitle"))
         postpay = _tagged(left, _POSTPAY_CELL_TAG)
+        order_state = _state(status)
+        # Only a finished row states a date that has happened. An order in flight
+        # prints its delivery window — «Доставим 6 – 16 декабря» — and read as a
+        # status date that lands a year in the past.
+        finished = order_state is not OrderState.ACTIVE
         orders.append(
             Order(
                 pickup=_atom(left.get("title")),
                 slot=slot,
                 delivery_eta=slot,
                 status=status,
-                state=_state(status),
-                date=next((parse_ru_date(text) for text in (status, slot) if parse_ru_date(text)), None),
+                state=order_state,
+                date=next((parse_ru_date(text) for text in (status, slot) if parse_ru_date(text)), None)
+                if finished
+                else None,
                 amount_due_at_pickup=_money((postpay or {}).get("rightBlock")),
                 items_count=len(products),
                 products=[_line(product) for product in products if isinstance(product, dict)],
@@ -237,7 +251,87 @@ _PRODUCT_LINK_RE: Final = re.compile(r"/product/(?:[a-z0-9\-]+-)?(\d{6,})")
 # Each parcel states its own outcome in its header, and Ozon tags it.
 _SHIPMENT_STATUS_TAG: Final = "shipment-status"
 _RECEIVED_STATUS: Final = "Получен"
-_CANCELLED_STATUS: Final = "Отменён"
+# Stems, for the same reason as on the order list: «Отменён» / «Отменено».
+_CANCELLED_STATUS: Final = "Отмен"
+
+
+# The page carries the moment the order was placed as a unix stamp in the links
+# of its parcels, and as «Заказ от 28 ноября» in its title; the stamp is exact.
+_ORDER_STAMP_RE: Final = re.compile(r"[?&]order_date=(\d{9,11})")
+_ORDER_TITLE_WIDGET: Final = "titleWithTimer"
+# «Повторить заказ» names every product of the order with how many were bought.
+_REPEAT_WIDGET: Final = "buttonsGroup"
+_TRACKING_DAY_RE: Final = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})")
+# A received parcel drops its timeline and offers «Оценить товары» instead, whose
+# parameters keep the moment it was handed over: "seconds:1796465425 nanos:…".
+_HANDOVER_STAMP_RE: Final = re.compile(r"seconds:(\d{9,11})")
+
+
+def _local_day(stamp: int) -> str:
+    """The calendar day of a unix stamp where the server runs, which is where the account is read."""
+    return datetime.datetime.fromtimestamp(stamp, tz=datetime.UTC).astimezone().date().isoformat()
+
+
+def _ordered_at(data: dict[str, Any]) -> str | None:
+    """The day the order was placed."""
+    for state in widgets_all(data, "shipmentWidget"):
+        for node in walk(state):
+            link = node.get("link")
+            stamp = _ORDER_STAMP_RE.search(link) if isinstance(link, str) else None
+            if stamp:
+                return _local_day(int(stamp.group(1)))
+    title = widget(data, _ORDER_TITLE_WIDGET)
+    text = _atom(title.get("title")) if isinstance(title, dict) else None
+    # The title is written «Заказ от 28 ноября» on some orders and «Заказ от
+    # 26.12.2025» on others.
+    numeric = _TRACKING_DAY_RE.search(text or "")
+    if numeric:
+        day, month, year = numeric.groups()
+        return f"{year}-{month}-{day}"
+    return parse_ru_date(text)
+
+
+def _quantity_entries(node: Any) -> Iterator[tuple[str, int]]:
+    """Every (sku, quantity) pair under a node, looking inside JSON kept as a string."""
+    if isinstance(node, str):
+        if node.startswith("{"):
+            with suppress(ValueError):
+                yield from _quantity_entries(loads(node))
+    elif isinstance(node, list):
+        for entry in node:
+            yield from _quantity_entries(entry)
+    elif isinstance(node, dict):
+        quantity = node.get("quantity")
+        if node.get("sku") is not None and type(quantity) is int:
+            yield str(node["sku"]), quantity
+        for value in node.values():
+            yield from _quantity_entries(value)
+
+
+def _quantities(data: dict[str, Any]) -> dict[str, int]:
+    """How many of each product the order holds, from its «Повторить заказ» action."""
+    found: dict[str, int] = {}
+    for state in widgets_all(data, _REPEAT_WIDGET):
+        for sku, quantity in _quantity_entries(state):
+            found[sku] = found.get(sku, 0) + quantity
+    return found
+
+
+def _last_tracking_day(header: Any) -> str | None:
+    """The day a parcel last moved: its latest tracking event, else the moment it was handed over."""
+    for steps in find_all(header, "steps"):
+        days = [
+            _TRACKING_DAY_RE.search(str(step.get("subtitle") or "")) for step in steps or [] if isinstance(step, dict)
+        ]
+        stamped = [day for day in days if day]
+        if stamped:
+            day, month, year = stamped[-1].groups()
+            return f"{year}-{month}-{day}"
+    for value in find_all(header, "date"):
+        stamp = _HANDOVER_STAMP_RE.search(value) if isinstance(value, str) else None
+        if stamp:
+            return _local_day(int(stamp.group(1)))
+    return None
 
 
 def parse_order_products(data: dict[str, Any], order_number: str | None = None) -> list[OrderProduct]:
@@ -259,9 +353,13 @@ def parse_order_products(data: dict[str, Any], order_number: str | None = None) 
     """
     products: list[OrderProduct] = []
     seen: set[tuple[str, str]] = set()
+    ordered_at = _ordered_at(data)
+    quantities = _quantities(data)
     for state in widgets_all(data, "shipmentWidget"):
         shipment_id = str(state.get("shipmentId") or "") or None
         status = _tagged_text(state.get("header") or [], _SHIPMENT_STATUS_TAG)
+        # A parcel still moving has a latest event too, but it is not an outcome.
+        settled_on = _last_tracking_day(state.get("header") or []) if _received(status) is not None else None
         for item in state.get("items") or []:
             if not isinstance(item, dict):
                 continue
@@ -295,6 +393,9 @@ def parse_order_products(data: dict[str, Any], order_number: str | None = None) 
                             shipment_id=shipment_id,
                             shipment_status=status,
                             received=_received(status),
+                            quantity=quantities.get(sku),
+                            ordered_at=ordered_at,
+                            status_date=settled_on,
                         )
                     )
     return products

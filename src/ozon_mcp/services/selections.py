@@ -53,6 +53,7 @@ _VIEW_PATH: Final = "/selections/view/{uuid}?uId={owner}"
 # container has to be named: the page's own paginator points at
 # selection_items_recom_container_desktop, which is recommendations — products
 # the selection does *not* hold.
+_ITEMS_CONTAINER: Final = "layout_container=selection_items_next_container"
 _ITEMS_PATH: Final = (
     "/selections/view/{uuid}?layout_container=selection_items_next_container"
     "&layout_page_index={index}&start_page_id={start}&uId={owner}"
@@ -135,11 +136,9 @@ def selection_products(uuid: str) -> list[Tile]:
         raise OzonError(msg)
     products: list[Tile] = []
     seen: set[str] = set()
+    path = _ITEMS_PATH.format(uuid=uuid, index=_FIRST_ITEMS_PAGE, start=start.group(1), owner=listed.owner_id or "")
     for index in range(_FIRST_ITEMS_PAGE, _FIRST_ITEMS_PAGE + _MAX_ITEMS_PAGES):
-        page = session.fetch(
-            _ITEMS_PATH.format(uuid=uuid, index=index, start=start.group(1), owner=listed.owner_id or ""),
-            backend="entrypoint",
-        )
+        page = session.fetch(path, backend="entrypoint")
         fresh = [tile for tile in parse_tiles(page) if tile.sku and tile.sku not in seen]
         if not fresh:
             break
@@ -147,6 +146,14 @@ def selection_products(uuid: str) -> list[Tile]:
         products += fresh
         if listed.items and len(products) >= listed.items:
             break
+        # The container names its own continuation, a cursor on the last product
+        # it served; the page number alone answers with the first page again.
+        following = page.get("nextPage")
+        path = (
+            following
+            if isinstance(following, str) and _ITEMS_CONTAINER in following
+            else _ITEMS_PATH.format(uuid=uuid, index=index + 1, start=start.group(1), owner=listed.owner_id or "")
+        )
     return products
 
 

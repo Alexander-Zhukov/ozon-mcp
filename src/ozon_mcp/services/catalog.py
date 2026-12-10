@@ -2,6 +2,7 @@
 
 import base64
 import re
+from collections.abc import Iterator
 from typing import Final
 from urllib.parse import quote
 
@@ -339,8 +340,14 @@ def order_products(order: str) -> list[OrderProduct]:
     return products
 
 
-def _paginate_tiles(path: str, limit: int, backend: str = "composer", counter: str | None = None) -> list[Tile]:
-    """Walk a scroll-paginated tile list.
+def walk_tiles(
+    path: str, backend: str = "composer", counter: str | None = None
+) -> Iterator[tuple[list[Tile], int | None]]:
+    """Walk a scroll-paginated tile list a page at a time.
+
+    Yields the tiles each page adds, with the size the list declares for itself
+    when ``counter`` names where it is stated. A page is fetched only when the
+    next one is asked for, so a caller that has enough stops paying.
 
     A page that comes back empty is retried once before the walk ends: an
     upstream hiccup looks exactly like the end of the list from here, and
@@ -348,21 +355,19 @@ def _paginate_tiles(path: str, limit: int, backend: str = "composer", counter: s
     way to tell from a complete one.
     """
     session = get_session()
-    tiles: list[Tile] = []
     seen: set[str] = set()
     data = session.fetch(path, backend=backend)
     # A page offers a paginator per block, and one of them is always
     # "you might also like" — followed by mistake, it fills the answer with
     # products that are not on the list at all.
     ceiling = declared_counter(data, counter) if counter else None
-    target = min(limit, ceiling) if ceiling else limit
     for _ in range(_MAX_TILE_PAGES):
+        fresh: list[Tile] = []
         for tile in parse.parse_tiles(data):
             if tile.sku and tile.sku not in seen:
                 seen.add(tile.sku)
-                tiles.append(tile)
-        if len(tiles) >= target:
-            break
+                fresh.append(tile)
+        yield fresh, ceiling
         advanced = False
         for following in next_pages(data):
             page = session.fetch(following, backend="entrypoint")
@@ -375,8 +380,25 @@ def _paginate_tiles(path: str, limit: int, backend: str = "composer", counter: s
                 data, advanced = page, True
                 break
         if not advanced:
+            return
+
+
+def _paginate_tiles(path: str, limit: int, backend: str = "composer", counter: str | None = None) -> list[Tile]:
+    """A scroll-paginated tile list, walked until ``limit`` or its declared size."""
+    tiles: list[Tile] = []
+    target = limit
+    for fresh, ceiling in walk_tiles(path, backend, counter):
+        target = min(limit, ceiling) if ceiling else limit
+        tiles += fresh
+        if len(tiles) >= target:
             break
     return tiles[:target]
+
+
+def purchases_path(sort: str = "newest") -> str:
+    """Where «Купленные товары» is served, in the order asked for."""
+    value = PURCHASE_SORTS.get(sort, sort)
+    return f"/my/favorites/list?list={PURCHASES_LIST_ID}" + (f"&sorting={value}" if value else "")
 
 
 def purchases(query: str | None = None, limit: int = 100, sort: str = "newest") -> list[Purchase]:
@@ -397,9 +419,7 @@ def purchases(query: str | None = None, limit: int = 100, sort: str = "newest") 
     if query:
         found = _paginate_tiles(f"/my/purchases/search?text={quote(query, safe='')}", limit, backend="entrypoint")
     else:
-        value = PURCHASE_SORTS.get(sort, sort)
-        path = f"/my/favorites/list?list={PURCHASES_LIST_ID}" + (f"&sorting={value}" if value else "")
-        found = _paginate_tiles(path, limit)
+        found = _paginate_tiles(purchases_path(sort), limit)
     return [Purchase(**tile.model_dump()) for tile in found]
 
 

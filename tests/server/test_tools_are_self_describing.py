@@ -20,6 +20,7 @@ ENUM_ARGUMENTS = (
     ("list_orders", "scope"),
     ("purchases", "sort"),
     ("search", "sort"),
+    ("search_index", "scope"),
     ("select_cart_items", "mode"),
 )
 GATED_TOOLS = (
@@ -29,6 +30,7 @@ GATED_TOOLS = (
     "set_list_membership",
     "place_order",
     "cancel_order",
+    "inspect_page",
 )
 
 
@@ -46,6 +48,21 @@ def test_the_server_explains_itself() -> None:
     # failure is not an empty answer.
     assert "[rate_limited]" in instructions
     assert "different answers" in instructions
+
+
+def test_the_server_explains_the_local_index() -> None:
+    # An index answer is only as complete as the index, and a caller has to be told to read how complete.
+    instructions = mcp.instructions or ""
+    assert "search_index" in instructions
+    assert "orders_complete" in instructions
+    assert "[index_disabled]" in instructions
+
+
+async def test_the_index_tools_say_what_they_do_not_know() -> None:
+    by_name = {tool.name: tool.description or "" for tool in await mcp.list_tools()}
+    assert "orders_complete" in by_name["search_index"]
+    assert "[index_disabled]" in by_name["search_index"]
+    assert "product_details()" in by_name["indexed_product"]
 
 
 async def test_every_tool_and_argument_describes_itself() -> None:
