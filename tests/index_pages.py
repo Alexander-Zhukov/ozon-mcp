@@ -97,8 +97,13 @@ def shipment(
     *,
     tracked: tuple[str, ...] = (),
     ordered: int | None = None,
+    handed_over: int | None = None,
 ) -> dict[str, Any]:
-    """A parcel; ``tracked`` are its tracking stamps, ``ordered`` the unix moment the order was placed."""
+    """A parcel.
+
+    ``tracked`` are its tracking stamps, ``ordered`` the unix moment the order
+    was placed, ``handed_over`` the one in its «Оценить товары» action.
+    """
     product: dict[str, Any] = {
         "title": {"name": {"text": title}, "common": {"action": {"id": sku, "link": f"/product/{sku}/"}}},
         "price": {"price": [{"text": price}]},
@@ -112,6 +117,12 @@ def shipment(
     if ordered is not None:
         link = f"https://ozon.ru/my/chat/?context=order&order_date={ordered}&shipment={shipment_id}"
         header.append({"type": "buttons", "buttons": {"items": [{"common": {"action": {"link": link}}}]}})
+    if handed_over is not None:
+        rate = {"link": "/modal/create-new-review", "params": {"date": f"seconds:{handed_over} nanos:492387000"}}
+        header.append({
+            "type": "buttons",
+            "buttons": {"items": [{"title": "Оценить товары", "common": {"action": rate}}]},
+        })
     return {
         "shipmentId": shipment_id,
         "header": header,

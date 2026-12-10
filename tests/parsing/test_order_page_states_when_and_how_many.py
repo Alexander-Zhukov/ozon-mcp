@@ -74,3 +74,16 @@ def test_a_parcel_still_moving_has_no_status_date() -> None:
 
 def test_a_parcel_without_a_timeline_has_no_status_date() -> None:
     assert parse_order_products(order_page(shipment("1", "Получен", "300", "Кабель")))[0].status_date is None
+
+
+def test_a_received_parcel_without_a_timeline_is_dated_by_its_handover() -> None:
+    # Once received, the timeline is gone; the rate-it action keeps the moment.
+    served = order_page(shipment("1", "Получен", "300", "Кабель", handed_over=PLACED))
+    assert parse_order_products(served)[0].status_date == PLACED_DAY
+
+
+def test_the_timeline_is_preferred_to_the_handover_stamp() -> None:
+    served = order_page(
+        shipment("1", "Получен", "300", "Кабель", tracked=("05.12.2026 04:06",), handed_over=PLACED),
+    )
+    assert parse_order_products(served)[0].status_date == "2026-12-05"

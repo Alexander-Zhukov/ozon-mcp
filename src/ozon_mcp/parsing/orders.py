@@ -262,6 +262,14 @@ _ORDER_TITLE_WIDGET: Final = "titleWithTimer"
 # «Повторить заказ» names every product of the order with how many were bought.
 _REPEAT_WIDGET: Final = "buttonsGroup"
 _TRACKING_DAY_RE: Final = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})")
+# A received parcel drops its timeline and offers «Оценить товары» instead, whose
+# parameters keep the moment it was handed over: "seconds:1796465425 nanos:…".
+_HANDOVER_STAMP_RE: Final = re.compile(r"seconds:(\d{9,11})")
+
+
+def _local_day(stamp: int) -> str:
+    """The calendar day of a unix stamp where the server runs, which is where the account is read."""
+    return datetime.datetime.fromtimestamp(stamp, tz=datetime.UTC).astimezone().date().isoformat()
 
 
 def _ordered_at(data: dict[str, Any]) -> str | None:
@@ -271,8 +279,7 @@ def _ordered_at(data: dict[str, Any]) -> str | None:
             link = node.get("link")
             stamp = _ORDER_STAMP_RE.search(link) if isinstance(link, str) else None
             if stamp:
-                placed = datetime.datetime.fromtimestamp(int(stamp.group(1)), tz=datetime.UTC).astimezone()
-                return placed.date().isoformat()
+                return _local_day(int(stamp.group(1)))
     title = widget(data, _ORDER_TITLE_WIDGET)
     return parse_ru_date(_atom(title.get("title"))) if isinstance(title, dict) else None
 
@@ -304,7 +311,7 @@ def _quantities(data: dict[str, Any]) -> dict[str, int]:
 
 
 def _last_tracking_day(header: Any) -> str | None:
-    """The day of the parcel's latest tracking event, from its timeline."""
+    """The day a parcel last moved: its latest tracking event, else the moment it was handed over."""
     for steps in find_all(header, "steps"):
         days = [
             _TRACKING_DAY_RE.search(str(step.get("subtitle") or "")) for step in steps or [] if isinstance(step, dict)
@@ -313,6 +320,10 @@ def _last_tracking_day(header: Any) -> str | None:
         if stamped:
             day, month, year = stamped[-1].groups()
             return f"{year}-{month}-{day}"
+    for value in find_all(header, "date"):
+        stamp = _HANDOVER_STAMP_RE.search(value) if isinstance(value, str) else None
+        if stamp:
+            return _local_day(int(stamp.group(1)))
     return None
 
 

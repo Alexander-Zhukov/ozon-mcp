@@ -104,6 +104,7 @@ class IndexSync:
             (SOURCE_PURCHASES, self._sync_purchases),
             (SOURCE_PRODUCTS, self._sync_products),
         ):
+            started = time.monotonic()
             try:
                 complete = sync()
             except SessionExpiredError as error:
@@ -117,6 +118,7 @@ class IndexSync:
                 succeeded = False
             else:
                 self._store.mark(source, complete=complete)
+                logger.info("index sync of %s took %.0f s", source, time.monotonic() - started)
         return succeeded
 
     def _report(self, *, succeeded: bool) -> None:
