@@ -8,7 +8,9 @@ scraping.
 """
 
 import logging
-from typing import Final
+import signal
+from types import FrameType
+from typing import Final, NoReturn
 
 import uvicorn
 from starlette.routing import Route
@@ -34,9 +36,19 @@ def _configure_logging() -> None:
 _SHUTDOWN_GRACE_SECONDS: Final = 5
 
 
+def _terminate(_signal: int, _frame: FrameType | None) -> NoReturn:
+    raise SystemExit(0)
+
+
 def main() -> None:
     _configure_logging()
     settings = get_settings()
+    # SIGTERM is how a container is stopped, and by default it ends the process
+    # on the spot. uvicorn handles it while serving and then raises it again for
+    # whoever was listening before — with nobody listening, the process died on
+    # the line after the server returned, before the session was closed. Turned
+    # into an exit, it unwinds through the cleanup below instead.
+    signal.signal(signal.SIGTERM, _terminate)
     if settings.index_enabled:
         get_index_sync().start()
     try:
