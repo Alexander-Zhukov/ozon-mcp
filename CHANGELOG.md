@@ -44,6 +44,12 @@ Notable changes are documented here. The format follows
 
 ### Changed
 
+- The session is closed when the server stops. Chromium writes its cookie jar
+  out on exit, and the browser was being closed from a thread Playwright does
+  not answer to, so it was killed with the process and every token rotated
+  since it last closed was lost: a server that had been busy for hours came
+  back from a restart signed out. Open connections now get five seconds to
+  finish, then the browser is closed on its own thread.
 - The order list is read by meaning rather than by one spelling. Ozon moved the
   item link from `order=` to `orderNumber=` and the status from «Получен» /
   «Отменён» to «Получено» / «Отменено»; every row then came back with no

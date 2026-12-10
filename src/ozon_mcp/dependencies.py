@@ -49,6 +49,22 @@ def get_executor() -> ThreadPoolExecutor:
     return ThreadPoolExecutor(max_workers=1, thread_name_prefix="ozon-session")
 
 
+def close_session() -> None:
+    """Close the session before the process exits, on the thread that owns the browser.
+
+    Chromium writes its cookie jar out when it shuts down, and Playwright's
+    objects answer only to the thread that made them. The exit hook in
+    ``get_session`` runs on the main thread, after the worker is gone, so the
+    browser it tried to close stayed open and was killed with the process —
+    and every token rotated since the browser last closed went with it. A
+    server that had been busy for hours lost its login to a routine restart.
+    """
+    if not get_session.cache_info().currsize:
+        return
+    with contextlib.suppress(Exception):
+        get_executor().submit(get_session().close).result(timeout=get_settings().browser_timeout)
+
+
 @cache
 def get_index_store() -> "IndexStore":
     """The local index file, created on first use."""

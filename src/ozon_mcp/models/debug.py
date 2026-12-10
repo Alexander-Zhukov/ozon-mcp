@@ -23,7 +23,7 @@ class PageInspection(OzonModel):
     widgets: list[WidgetInfo] = Field(default_factory=list)
     page: dict[str, str] = Field(
         default_factory=dict,
-        description="What the answer holds beside its widgets — nextPage, pageInfo, layout — each as JSON, cut when long.",
+        description="What the answer holds beside its widgets — nextPage, pageInfo, layout — as JSON, cut when long.",
     )
     matches: list[PageMatch] = Field(default_factory=list)
     state: Any = Field(default=None, description="The parsed state of the widget asked for, when one was.")
