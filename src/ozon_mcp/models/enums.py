@@ -32,6 +32,20 @@ class ListKind(StrEnum):
     """A подборка: curated and publishable, addressed by a uuid."""
 
 
+class IndexSource(StrEnum):
+    """Where a row of the local index came from."""
+
+    ORDER = "order"
+    """A line of an order: carries the date, the price paid and the outcome."""
+
+    PURCHASES = "purchases"
+    """«Купленные товары» alone: a product name with no indexed order behind it."""
+
+    FAVORITES = "favorites"
+    WISHLIST = "wishlist"
+    SELECTION = "selection"
+
+
 class DeliveryMode(StrEnum):
     """How an order reaches the buyer, as Ozon labels the choice."""
 

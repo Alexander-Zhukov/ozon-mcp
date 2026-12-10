@@ -1,0 +1,257 @@
+"""Keeping the local index in step with the account, in the background.
+
+A pass reads the saved lists, the orders, «Купленные товары» and the product
+cards the index still lacks. It is incremental by construction: an order whose
+outcome is settled is never opened twice and a product card is read once, so
+the first pass is the long one and every later pass reads what changed.
+
+Every request goes through the session's one worker thread as a job of its
+own, with a pause before the next. A pass therefore never holds the session for
+longer than one request, and a tool call waits for one request at most — even
+during the first pass, which makes thousands of them.
+"""
+
+import logging
+import threading
+import time
+from collections.abc import Callable, Iterator
+from itertools import islice
+from typing import Final
+
+from ozon_mcp.dependencies import get_executor
+from ozon_mcp.errors import OzonError, SessionExpiredError
+from ozon_mcp.models.catalog import Tile
+from ozon_mcp.models.enums import IndexSource, OrderState
+from ozon_mcp.models.orders import Order
+from ozon_mcp.services import catalog, favorites, orders, selections
+from ozon_mcp.services.index_store import FAVORITES_LIST_ID, IndexStore
+from ozon_mcp.settings import get_settings
+from ozon_mcp.utils.observability import INDEX_LAST_RUN_SUCCESS, INDEX_LAST_SUCCESS, INDEX_ROWS
+
+logger = logging.getLogger("ozon_mcp")
+
+SOURCE_SAVED: Final = "saved"
+SOURCE_ORDERS: Final = "orders"
+SOURCE_PURCHASES: Final = "purchases"
+SOURCE_PRODUCTS: Final = "products"
+
+# A card Ozon no longer serves is asked for this many times, then left alone.
+_PRODUCT_ATTEMPTS: Final = 3
+# This many cards failing in a row is Ozon refusing, not the cards being gone.
+_PRODUCT_FAILURES_IN_A_ROW: Final = 5
+_WISHLIST_PATH: Final = "/my/favorites/list?list={list_id}"
+_COUNTED_TABLES: Final = ("orders", "order_items", "purchases", "saved_items", "products")
+
+
+class _StoppedError(Exception):
+    """The server is shutting down; the pass ends where it stands."""
+
+
+class IndexSync:
+    """Runs sync passes on a thread of its own."""
+
+    def __init__(self, store: IndexStore) -> None:
+        self._store = store
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._running = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    @property
+    def running(self) -> bool:
+        return self._running.is_set()
+
+    def start(self) -> None:
+        """Start syncing: one pass now, then one per refresh interval."""
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._loop, name="ozon-index", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+
+    def request_pass(self) -> None:
+        """Ask for a pass now instead of at the next interval."""
+        self._wake.set()
+
+    def _loop(self) -> None:
+        settings = get_settings()
+        while not self._stop.is_set():
+            self._wake.clear()
+            succeeded = self.run_pass()
+            self._wake.wait(settings.index_refresh_seconds if succeeded else settings.index_retry_seconds)
+
+    def run_pass(self) -> bool:
+        """One pass over every source; True when all of them finished."""
+        self._running.set()
+        succeeded = False
+        try:
+            succeeded = self._sync_sources()
+        except _StoppedError:
+            pass
+        finally:
+            self._running.clear()
+            self._report(succeeded=succeeded)
+        return succeeded
+
+    def _sync_sources(self) -> bool:
+        succeeded = True
+        for source, sync in (
+            (SOURCE_SAVED, self._sync_saved),
+            (SOURCE_ORDERS, self._sync_orders),
+            (SOURCE_PURCHASES, self._sync_purchases),
+            (SOURCE_PRODUCTS, self._sync_products),
+        ):
+            try:
+                complete = sync()
+            except SessionExpiredError as error:
+                # Nothing else will answer either; wait for a login.
+                self._store.mark(source, complete=False, error=str(error))
+                logger.warning("index sync stopped at %s: the session is signed out", source)
+                return False
+            except OzonError as error:
+                self._store.mark(source, complete=False, error=str(error))
+                logger.warning("index sync of %s failed", source, exc_info=True)
+                succeeded = False
+            else:
+                self._store.mark(source, complete=complete)
+        return succeeded
+
+    def _report(self, *, succeeded: bool) -> None:
+        INDEX_LAST_RUN_SUCCESS.set(int(succeeded))
+        if succeeded:
+            INDEX_LAST_SUCCESS.set(time.time())
+        counts = self._store.counts()
+        for table in _COUNTED_TABLES:
+            INDEX_ROWS.labels(table=table).set(counts[table])
+        logger.info(
+            "index sync %s: %d orders, %d order items, %d purchases, %d saved, %d products, %d cards pending",
+            "finished" if succeeded else "incomplete",
+            counts["orders"],
+            counts["order_items"],
+            counts["purchases"],
+            counts["saved_items"],
+            counts["products"],
+            counts["products_pending"],
+        )
+
+    # -- one request at a time ----------------------------------------------
+    def _call[T](self, work: Callable[[], T]) -> T:
+        """Run one request on the session thread, then pause."""
+        if self._stop.is_set():
+            raise _StoppedError
+        result = get_executor().submit(work).result()
+        if self._stop.wait(get_settings().index_pause_seconds):
+            raise _StoppedError
+        return result
+
+    def _pages[T](self, walk: Callable[[], Iterator[T]]) -> Iterator[T]:
+        """A page-at-a-time walk, each page fetched as a request of its own."""
+        pages = walk()
+        while True:
+            page = self._call(lambda: list(islice(pages, 1)))
+            if not page:
+                return
+            yield page[0]
+
+    def _tiles(self, path: str, counter: str | None = None) -> list[Tile]:
+        tiles: list[Tile] = []
+        for fresh, ceiling in self._pages(lambda: catalog.walk_tiles(path, counter=counter)):
+            tiles += fresh
+            if ceiling and len(tiles) >= ceiling:
+                break
+        return tiles
+
+    # -- sources -------------------------------------------------------------
+    def _sync_saved(self) -> bool:
+        store = self._store
+        store.replace_list(
+            IndexSource.FAVORITES, FAVORITES_LIST_ID, None, self._tiles("/my/favorites", "favoriteCounter")
+        )
+        wishlists = [ref for ref in self._call(favorites.get_lists) if ref.list_id is not None]
+        for ref in wishlists:
+            tiles = self._tiles(_WISHLIST_PATH.format(list_id=ref.list_id))
+            store.replace_list(IndexSource.WISHLIST, str(ref.list_id), ref.name, tiles)
+        store.keep_lists(IndexSource.WISHLIST, [str(ref.list_id) for ref in wishlists])
+        chosen = self._call(selections.list_selections)
+        for selection in chosen:
+            uuid = selection.uuid
+            tiles = self._call(lambda uuid=uuid: selections.selection_products(uuid))
+            store.replace_list(IndexSource.SELECTION, uuid, selection.name, tiles)
+        store.keep_lists(IndexSource.SELECTION, [selection.uuid for selection in chosen])
+        return True
+
+    def _sync_orders(self) -> bool:
+        """Read the orders that are new or still in flight.
+
+        The current-orders page is read whole every pass. The archive is walked
+        newest first and left at the first page that brings nothing new — once
+        it has been read to its end; until then every pass walks all of it,
+        skipping what it already holds, so an interrupted first pass resumes.
+        """
+        settled = self._store.final_orders()
+        seen: set[str] = set()
+        for row in self._call(orders.current_orders):
+            active = row.state is OrderState.ACTIVE
+            for number in _numbers(row):
+                # An order in flight is read again: its parcels change status.
+                if number not in seen and (active or number not in settled):
+                    self._index_order(number, row)
+                seen.add(number)
+        caught_up = self._store.source_complete(SOURCE_ORDERS)
+        for page in self._pages(orders.walk_archive):
+            fresh = 0
+            for row in page:
+                for number in _numbers(row):
+                    if number in seen:
+                        continue
+                    seen.add(number)
+                    if number not in settled:
+                        self._index_order(number, row)
+                        fresh += 1
+            if caught_up and not fresh:
+                return True
+        return True
+
+    def _index_order(self, number: str, row: Order) -> None:
+        items = self._call(lambda: catalog.order_products(number))
+        self._store.put_order(number, row, items, final=row.state is not OrderState.ACTIVE)
+
+    def _sync_purchases(self) -> bool:
+        self._store.replace_purchases(self._tiles(catalog.purchases_path()))
+        return True
+
+    def _sync_products(self) -> bool:
+        """Read the cards of products the index names but does not hold."""
+        failures = 0
+        for sku in self._store.pending_skus(_PRODUCT_ATTEMPTS):
+            try:
+                card = self._call(lambda sku=sku: catalog.product_details(sku))
+                found = bool(card.title or card.characteristics)
+                described = self._call(lambda sku=sku: catalog.get_description(sku)) if found else None
+            except SessionExpiredError:
+                raise
+            except OzonError:
+                failures += 1
+                if failures >= _PRODUCT_FAILURES_IN_A_ROW:
+                    raise
+                self._store.put_product(
+                    sku, title=None, description=None, characteristics=[], available=None, found=False
+                )
+                continue
+            failures = 0
+            self._store.put_product(
+                sku,
+                title=card.title,
+                description=described.description if described else None,
+                characteristics=card.characteristics,
+                available=card.available,
+                found=found,
+            )
+        return not self._store.pending_skus(_PRODUCT_ATTEMPTS)
+
+
+def _numbers(row: Order) -> list[str]:
+    return row.order_numbers or ([row.order_number] if row.order_number else [])

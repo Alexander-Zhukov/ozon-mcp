@@ -34,6 +34,9 @@ class ErrorCode(StrEnum):
     TOTAL_MISMATCH = "total_mismatch"
     """The confirmed total is no longer what Ozon charges. Nothing was ordered."""
 
+    INDEX_DISABLED = "index_disabled"
+    """The operator has not turned the local index on. No tool can change that."""
+
 
 class OzonError(RuntimeError):
     """Base class for errors this server raises to the caller.
@@ -116,6 +119,19 @@ class OrdersDisabledError(OzonError):
             "Placing an order is disabled, separately from other writes, because it spends real money. "
             "This is the operator's setting (OZON_ENABLE_ORDERS=1) and no tool can change it: the order can "
             "still be composed and priced with get_checkout(), but not submitted. Report that and stop."
+        )
+
+
+class IndexDisabledError(OzonError):
+    """Raised when the local index is asked while it is turned off."""
+
+    code = ErrorCode.INDEX_DISABLED
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The local index is turned off, so there is nothing to search offline. This is the operator's "
+            "setting (OZON_INDEX_ENABLED=1) and no tool can change it. Use purchases(), bought_items(), "
+            "list_favorites() and the list tools instead — they ask Ozon directly."
         )
 
 

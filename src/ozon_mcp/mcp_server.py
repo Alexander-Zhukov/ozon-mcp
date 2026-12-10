@@ -89,10 +89,20 @@ repeated until complete, merging by sku and preferring received. Never report un
 bought" — it means nobody looked that far back. Budget: a first call with a query ~40-50 s, each
 continuation of 150 orders ~30 s.
 
+With the local index on (session_status().index_enabled) the purchase history and the saved
+lists are searchable without asking Ozon: search_index(query, …) answers in milliseconds from a
+copy kept on disk — order lines with the price paid, the status date and the parcel's outcome,
+plus favorites, wishlists and selections — and matches the words in product descriptions and
+characteristics too. indexed_product(sku) returns the stored description and characteristics,
+even for a product since taken off sale. Prefer these to purchases() / bought_items() whenever
+the index is on, and read `status` in the answer: orders_complete false means the archive is not
+read to its end yet, so "not found" is "not found as far back as orders_back_to". Prices of saved
+items are as of the list's last sync. After changing something, sync_index() brings it up to date.
+
 A failure never arrives as an empty result: a 502, a timeout or a rate limit raises, because "no
 orders" and "Ozon did not answer" are different answers. Every error carries a code before its
 sentence — [upstream_unavailable], [rate_limited], [session_expired], [writes_disabled],
-[orders_disabled], [total_mismatch]. Branch on the code; relay the sentence, which is written for
+[orders_disabled], [index_disabled], [total_mismatch]. Branch on the code; relay the sentence, which is written for
 a person. A signed-out session raises everywhere rather than answering with an empty account:
 recover with start_login(login) and submit_login_code(code), which needs a code only the account
 owner receives — so ask, never guess.

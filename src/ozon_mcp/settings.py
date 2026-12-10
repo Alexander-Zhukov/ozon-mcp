@@ -36,6 +36,24 @@ class OzonSettings(BaseSettings):
     monitor_store: Path = Path("/data/price_history.json")
     """Where favorites price-monitoring snapshots are persisted."""
 
+    index_enabled: bool = False
+    """Keep a local index of orders, purchases and saved lists, synced in the
+    background. Off by default: turned on, the server reads the whole account
+    once and keeps reading it without being asked."""
+
+    index_path: Path = Path("/data/index.sqlite")
+    """SQLite file of the local index."""
+
+    index_refresh_seconds: float = 21600.0
+    """How long after a finished sync pass the next one starts."""
+
+    index_retry_seconds: float = 900.0
+    """How long after a failed sync pass the next one starts."""
+
+    index_pause_seconds: float = 1.0
+    """Wait between two index requests to Ozon. The first pass makes thousands
+    of them, and this is what keeps it from looking like a crawler."""
+
     request_timeout: float = 30.0
     """Seconds to wait for one HTTP call to Ozon."""
 

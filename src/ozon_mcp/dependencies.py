@@ -6,8 +6,14 @@ import contextlib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
+from typing import TYPE_CHECKING
 
 from ozon_mcp.session.transport import OzonSession
+from ozon_mcp.settings import get_settings
+
+if TYPE_CHECKING:
+    from ozon_mcp.services.index_store import IndexStore
+    from ozon_mcp.services.index_sync import IndexSync
 
 
 @cache
@@ -41,6 +47,22 @@ def get_executor() -> ThreadPoolExecutor:
     reuse. One worker also serialises access, matching the session's own lock.
     """
     return ThreadPoolExecutor(max_workers=1, thread_name_prefix="ozon-session")
+
+
+@cache
+def get_index_store() -> "IndexStore":
+    """The local index file, created on first use."""
+    from ozon_mcp.services.index_store import IndexStore  # ruff: ignore[import-outside-top-level] - avoids a cycle
+
+    return IndexStore(get_settings().index_path)
+
+
+@cache
+def get_index_sync() -> "IndexSync":
+    """The background sync of the local index; started by the entrypoint."""
+    from ozon_mcp.services.index_sync import IndexSync  # ruff: ignore[import-outside-top-level] - avoids a cycle
+
+    return IndexSync(get_index_store())
 
 
 async def run_blocking[T](work: Callable[[], T]) -> T:

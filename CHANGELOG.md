@@ -4,6 +4,36 @@ Notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow
 [SemVer](https://semver.org/).
 
+## [1.6.0] - 2026-12-10
+
+### Added
+
+- **A local index of the account**, off unless `OZON_INDEX_ENABLED=1`. Orders
+  with their lines, «Купленные товары», favorites, wishlists, selections and
+  product cards are copied into SQLite and searched there, without a request to
+  Ozon. Answering "did I buy this, when and for how much" took a walk over the
+  orders, one request each; it now takes a query.
+- `search_index(query, scope, price_min, price_max, date_from, date_to,
+  received, limit)`: every word has to match as a substring, ignoring case and
+  «ё»/«е», in the title, the variant, the seller, or the product's description
+  and characteristics. Order lines carry the order number, the status date, the
+  price paid and the parcel's outcome; saved items carry the list and the listed
+  price. Each answer includes `status` — how far back the orders reach and what
+  is still unread.
+- `indexed_product(sku)`: the stored description and characteristics, which
+  outlive the product's card on Ozon.
+- `index_status()` and `sync_index()`: what the index holds, and a sync pass on
+  request.
+- Background sync: a pass at start and every `OZON_INDEX_REFRESH_SECONDS`
+  (`OZON_INDEX_RETRY_SECONDS` after a failed one). A settled order is opened
+  once and a product card read once, so only the first pass reads the whole
+  account. Each request is its own job on the session thread,
+  `OZON_INDEX_PAUSE_SECONDS` apart, so tool calls are not held for the length of
+  a pass.
+- `session_status().index_enabled`, and the `[index_disabled]` error code.
+- Metrics `ozon_mcp_index_last_success_timestamp_seconds`,
+  `ozon_mcp_index_last_run_success` and `ozon_mcp_index_rows{table}`.
+
 ## [1.5.2] - 2026-12-10
 
 ### Changed

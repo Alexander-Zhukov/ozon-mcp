@@ -15,7 +15,8 @@ class SessionStatus(OzonModel):
     caller can change. They are reported here so that a plan can be made before
     a tool refuses halfway through it: with ``writes_enabled`` false nothing in
     the account can be changed, and with ``orders_enabled`` false an order can
-    be composed and priced but not placed.
+    be composed and priced but not placed. ``index_enabled`` says whether the
+    local index exists, and with it search_index().
     """
 
     signed_in: bool = False
@@ -23,6 +24,7 @@ class SessionStatus(OzonModel):
     backup_available: bool = False
     writes_enabled: bool = False
     orders_enabled: bool = False
+    index_enabled: bool = False
     detail: str | None = None
 
 

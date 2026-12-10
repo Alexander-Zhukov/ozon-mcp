@@ -1,6 +1,7 @@
 """Order + archive (completed-orders) services."""
 
 import re
+from collections.abc import Iterator
 from http import HTTPStatus
 from typing import Any, Final
 
@@ -25,9 +26,28 @@ def _require_writes() -> None:
 _MAX_ARCHIVE_PAGES: Final = 200
 
 
+def walk_archive() -> Iterator[list[Order]]:
+    """The «Завершённые» archive a page at a time, newest first.
+
+    Paginated via the "load more" cursor embedded in each response. A page is
+    fetched only when the next one is asked for.
+    """
+    session = get_session()
+    data = session.fetch("/my/orderlist?selectedTab=archive")
+    for _ in range(_MAX_ARCHIVE_PAGES):
+        page = parse_orders(data)
+        yield page
+        if not page:
+            return
+        match = re.search(r"/my/orderlist\?[^\"\\ ]*archiveOrdersStart=\d+[^\"\\ ]*", dumps(data))
+        if not match:
+            return
+        following = match.group(0).replace("\\u0026", "&").replace("\\/", "/")
+        data = session.fetch(following, backend="entrypoint")
+
+
 def _archive_pages(limit: int, date_from: str | None = None, date_to: str | None = None) -> list[Order]:
-    """Completed-orders history (tab «Завершённые»), paginated via the archive
-    "load more" cursor embedded in each response.
+    """Completed-orders history (tab «Завершённые»).
 
     The archive runs newest→oldest — this account's reaches back to 2020 over 870
     rows — so a window is walked to rather than filtered for: ``limit`` counts the
@@ -36,29 +56,21 @@ def _archive_pages(limit: int, date_from: str | None = None, date_to: str | None
     made a window deep in history unreachable: asking for July 2024 with a limit
     of 500 stopped somewhere in 2025 and answered "no orders in that month".
     """
-    session = get_session()
     orders: list[Order] = []
     seen: set[str] = set()
-    data = session.fetch("/my/orderlist?selectedTab=archive")
-    for _ in range(_MAX_ARCHIVE_PAGES):
-        page = parse_orders(data)
+    for page in walk_archive():
         for order in page:
             if not order.detail_link or order.detail_link in seen:
                 continue
             seen.add(order.detail_link)
             if _within(order, date_from, date_to):
                 orders.append(order)
-        if len(orders) >= limit or not page:
+        if len(orders) >= limit:
             break
         if date_from:
             page_dates = [order.date for order in page if order.date]
             if page_dates and max(page_dates) < date_from:
                 break
-        match = re.search(r"/my/orderlist\?[^\"\\ ]*archiveOrdersStart=\d+[^\"\\ ]*", dumps(data))
-        if not match:
-            break
-        following = match.group(0).replace("\\u0026", "&").replace("\\/", "/")
-        data = session.fetch(following, backend="entrypoint")
     return orders[:limit]
 
 
@@ -74,6 +86,11 @@ def _within(order: Order, date_from: str | None, date_to: str | None) -> bool:
     if not order.date:
         return False
     return (not date_from or order.date >= date_from) and (not date_to or order.date <= date_to)
+
+
+def current_orders() -> list[Order]:
+    """Every row of the current-orders page, finished ones included."""
+    return parse_orders(get_session().fetch("/my/orderlist"))
 
 
 def list_orders(
@@ -97,8 +114,7 @@ def list_orders(
         return _archive_pages(limit, date_from, date_to)
     orders: list[Order] = []
     if scope in {"active", "all"}:
-        listed = parse_orders(get_session().fetch("/my/orderlist"))
-        orders += [order for order in listed if order.state is OrderState.ACTIVE]
+        orders += [order for order in current_orders() if order.state is OrderState.ACTIVE]
     if scope in {"completed", "all"}:
         orders += _archive_pages(limit)
     return orders if scope == "active" else orders[:limit]

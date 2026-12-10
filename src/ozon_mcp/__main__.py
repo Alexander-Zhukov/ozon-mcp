@@ -12,6 +12,7 @@ import logging
 import uvicorn
 from starlette.routing import Route
 
+from ozon_mcp.dependencies import get_index_sync
 from ozon_mcp.main import mcp
 from ozon_mcp.settings import get_settings
 from ozon_mcp.utils.observability import METRICS_PATH, metrics_endpoint
@@ -28,6 +29,8 @@ def _configure_logging() -> None:
 def main() -> None:
     _configure_logging()
     settings = get_settings()
+    if settings.index_enabled:
+        get_index_sync().start()
     if settings.transport == "stdio":
         mcp.run()
         return

@@ -66,6 +66,15 @@ CartSelectMode = Annotated[
         )
     ),
 ]
+IndexScope = Annotated[
+    Literal["all", "bought", "saved"],
+    Field(
+        description=(
+            'Where to look: "bought" (order lines and «Купленные товары»), "saved" (favorites, wishlists and '
+            'selections) or "all".'
+        )
+    ),
+]
 IsoDate = Annotated[
     str,
     Field(
