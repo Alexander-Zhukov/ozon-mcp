@@ -38,7 +38,6 @@ from ozon_mcp.constants import (
     ENTRYPOINT_URL,
     HARVEST_HEADERS,
     HOME_URL,
-    IGNORED_DEFAULT_ARGS,
     LAUNCH_ARGS,
     WIDGET_URL,
 )
@@ -50,6 +49,9 @@ from ozon_mcp.utils.serde import dumps, loads
 logger = logging.getLogger("ozon_mcp")
 
 _ANTIBOT: Final = re.compile(r"antibot|ограничен|нет соединения|доступ", re.IGNORECASE)
+_CHALLENGE_SETTLE_MS: Final = 12_000
+_CHALLENGE_POLL_MS: Final = 2_000
+_BROWSER_START_ATTEMPTS: Final = 2
 # Cookies that carry the login; only these are worth syncing back to the browser.
 _SESSION_COOKIES: Final[frozenset[str]] = frozenset({
     "__Secure-access-token",
@@ -110,6 +112,23 @@ class OzonSession:
     def _launch_browser(self) -> None:
         if self._page is not None:
             return
+        # One start in a while fails the challenge with nothing wrong on either
+        # side; the next one passes.
+        for attempt in range(1, _BROWSER_START_ATTEMPTS + 1):
+            title = self._start_browser()
+            if title is None:
+                return
+            self._close_browser()
+            logger.warning(
+                "antibot challenge not passed, attempt %d of %d, page title %r",
+                attempt,
+                _BROWSER_START_ATTEMPTS,
+                title,
+            )
+        raise RuntimeError("antibot challenge not passed")
+
+    def _start_browser(self) -> str | None:
+        """Open the profile on OZON; return the challenge title if it did not clear."""
         fresh = not (self._profile / "Default").exists()
         self._profile.mkdir(parents=True, exist_ok=True)
         self._clear_stale_lock()
@@ -118,7 +137,6 @@ class OzonSession:
             user_data_dir=str(self._profile),
             headless=False,
             args=list(LAUNCH_ARGS),
-            ignore_default_args=list(IGNORED_DEFAULT_ARGS),
             locale="ru-RU",
             timezone_id="Europe/Moscow",
             viewport={"width": 1366, "height": 900},
@@ -128,10 +146,19 @@ class OzonSession:
         self._page = self._context.pages[0] if self._context.pages else self._context.new_page()
         BROWSER_ACTIVE.set(1)
         self._page.goto(HOME_URL, wait_until="domcontentloaded", timeout=self._browser_ms(1.5))
-        self._page.wait_for_timeout(12_000)  # let Variti set cookies
-        if _ANTIBOT.search((self._page.title() or "").lower()):
-            self._close_browser()
-            raise RuntimeError("antibot challenge not passed")
+        self._page.wait_for_timeout(_CHALLENGE_SETTLE_MS)  # let Variti set cookies
+        return self._await_challenge()
+
+    def _await_challenge(self) -> str | None:
+        """Return the title of a challenge page that did not clear, else None."""
+        deadline = time.monotonic() + get_settings().browser_timeout / 2
+        while True:
+            title = str(self._page.title() or "")
+            if not _ANTIBOT.search(title.lower()):
+                return None
+            if time.monotonic() >= deadline:
+                return title
+            self._page.wait_for_timeout(_CHALLENGE_POLL_MS)
 
     def back_up_profile(self) -> None:
         """Snapshot a profile that is known to be signed in.
