@@ -16,6 +16,8 @@ your authenticated session.
 
 - **A Russian IP.** Ozon blocks datacenter and VPN egress.
 - **A real Chromium.** Headless is detected; the image runs it under Xvfb.
+  Playwright's own by default, or an installed Chrome, Edge or other
+  Chromium-family browser — see [Choosing the browser](#choosing-the-browser).
 - **One interactive login**, performed once against the profile directory.
 - `--shm-size=1g`. Chromium crashes on Docker's default 64 MB.
 
@@ -284,6 +286,8 @@ with mode `0600` beside the profile and is as private as the profile.
 | `OZON_PROFILE_DIR` | `/data/profile` | Persistent Chromium profile holding the session |
 | `OZON_PROFILE_BACKUP` | `/data/profile.backup` | Copy of a known-good profile, restored on a sign-out |
 | `OZON_STATE_PATH` | `/data/state.json` | Legacy cookie snapshot, imported once to seed a new profile |
+| `OZON_BROWSER_CHANNEL` | — | An installed browser to hold the session: `chrome`, `msedge`, or their `-beta` / `-dev` / `-canary` builds; unset is Playwright's Chromium |
+| `OZON_BROWSER_EXECUTABLE` | — | A Chromium-family browser by path, for one without a channel; not together with `OZON_BROWSER_CHANNEL` |
 | `OZON_IMPERSONATE` | `chrome124` | curl_cffi TLS-impersonation profile |
 | `OZON_ENABLE_WRITES` | `0` | Allow cart / favorites / list / cancellation changes |
 | `OZON_ENABLE_ORDERS` | `0` | Allow `place_order` — spends money |
@@ -340,6 +344,29 @@ Under `http` and `sse` the same port serves Prometheus metrics at `/metrics`: up
 request outcomes and latency, antibot re-challenges, session bootstraps, browser
 state, and for the local index the time and outcome of the last sync pass and
 the rows per table.
+
+## Choosing the browser
+
+The session runs on the Chromium Playwright downloads unless told otherwise.
+`OZON_BROWSER_CHANNEL` picks an installed Chrome or Edge; `OZON_BROWSER_EXECUTABLE`
+takes any other Chromium-family browser by path — Brave, Yandex Browser, a
+distribution's Chromium; a browser by path is best-effort, since it has to accept
+Playwright's automation. One or the other: setting both stops the server at
+start. Firefox and Safari are not an option, because the session is replayed over
+HTTP with Chrome's TLS fingerprint and the browser's client hints, which only a
+Chromium-family browser sends.
+
+A profile belongs to the browser that wrote it. Another browser, or an older
+version of the same one, may refuse it or open it signed out, and the server
+does not check which browser wrote a profile. Changing the browser means a new
+`OZON_PROFILE_DIR` and `OZON_PROFILE_BACKUP`, and a new login. Never point them
+at the profile of a browser you use yourself: the server takes the profile over,
+and Ozon's single-use tokens would sign one of you out.
+
+The image ships Playwright's Chromium only. For Chrome or Edge in a container,
+install the browser in an image built on this one — `uv run playwright install
+--with-deps msedge`, where the vendor publishes a Linux build for the platform —
+and set the channel.
 
 ## When Ozon changes a page
 

@@ -4,9 +4,23 @@ fixed values live in ``constants``.
 
 from functools import cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Playwright's names for an installed Chrome or Edge. Chromium-family only: the
+# session is replayed over HTTP with Chrome's TLS fingerprint and client hints.
+BrowserChannel = Literal[
+    "chrome",
+    "chrome-beta",
+    "chrome-dev",
+    "chrome-canary",
+    "msedge",
+    "msedge-beta",
+    "msedge-dev",
+    "msedge-canary",
+]
 
 
 class OzonSettings(BaseSettings):
@@ -23,6 +37,14 @@ class OzonSettings(BaseSettings):
 
     state_path: Path = Path("/data/state.json")
     """Legacy storageState, imported once to seed a brand-new profile."""
+
+    browser_channel: BrowserChannel | None = None
+    """An installed Chrome or Edge to hold the session instead of the Chromium
+    Playwright downloads. The profile belongs to the browser that wrote it."""
+
+    browser_executable: Path | None = None
+    """A Chromium-family browser by path, for one without a channel (Brave,
+    Yandex Browser, a distribution's Chromium)."""
 
     impersonate: str = "chrome124"
     """curl_cffi TLS-impersonation profile for direct HTTP requests."""
@@ -105,6 +127,21 @@ class OzonSettings(BaseSettings):
     elsewhere. List the names in use ("mcp.example:*" matches any port) when the
     port is exposed more widely.
     """
+
+    @field_validator("browser_channel", "browser_executable", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        # An env file's "OZON_BROWSER_EXECUTABLE=" would otherwise be Path(".").
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @model_validator(mode="after")
+    def _one_browser(self) -> Self:
+        if self.browser_channel and self.browser_executable:
+            msg = "set OZON_BROWSER_CHANNEL or OZON_BROWSER_EXECUTABLE, not both"
+            raise ValueError(msg)
+        return self
 
 
 @cache

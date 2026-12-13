@@ -132,15 +132,29 @@ class OzonSession:
         fresh = not (self._profile / "Default").exists()
         self._profile.mkdir(parents=True, exist_ok=True)
         self._clear_stale_lock()
-        self._playwright = sync_playwright().start()
-        self._context = self._playwright.chromium.launch_persistent_context(
-            user_data_dir=str(self._profile),
-            headless=False,
-            args=list(LAUNCH_ARGS),
-            locale="ru-RU",
-            timezone_id="Europe/Moscow",
-            viewport={"width": 1366, "height": 900},
+        settings = get_settings()
+        # Neither set is Playwright's own default: the Chromium it downloads.
+        logger.info(
+            "starting the browser: %s",
+            settings.browser_executable or settings.browser_channel or "Playwright's Chromium",
         )
+        try:
+            self._playwright = sync_playwright().start()
+            self._context = self._playwright.chromium.launch_persistent_context(
+                user_data_dir=str(self._profile),
+                channel=settings.browser_channel,
+                executable_path=settings.browser_executable,
+                headless=False,
+                args=list(LAUNCH_ARGS),
+                locale="ru-RU",
+                timezone_id="Europe/Moscow",
+                viewport={"width": 1366, "height": 900},
+            )
+        except Exception:
+            # A browser that is not installed fails here, after Playwright has
+            # started; left running, it breaks every later start on this thread.
+            self._close_browser()
+            raise
         if fresh:
             self._seed_from_state()
         self._page = self._context.pages[0] if self._context.pages else self._context.new_page()
