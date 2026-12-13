@@ -46,6 +46,10 @@ class OzonSettings(BaseSettings):
     """A Chromium-family browser by path, for one without a channel (Brave,
     Yandex Browser, a distribution's Chromium)."""
 
+    browser_hidden: bool = False
+    """Hide the browser's window on macOS from the moment it starts. Headless is
+    refused by Ozon's antibot; a hidden application is not headless."""
+
     impersonate: str = "chrome124"
     """curl_cffi TLS-impersonation profile for direct HTTP requests."""
 

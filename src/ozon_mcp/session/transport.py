@@ -24,7 +24,7 @@ import secrets
 import shutil
 import threading
 import time
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from pathlib import Path
 from typing import Any, Final, Self
 from urllib.parse import quote
@@ -42,6 +42,7 @@ from ozon_mcp.constants import (
     WIDGET_URL,
 )
 from ozon_mcp.errors import OzonError, RateLimitedError, SessionExpiredError, UpstreamError
+from ozon_mcp.session.window import WindowHider
 from ozon_mcp.settings import get_settings
 from ozon_mcp.utils.observability import BROWSER_ACTIVE, SESSION_BOOTSTRAPS, UPSTREAM_LATENCY, UPSTREAM_REQUESTS
 from ozon_mcp.utils.serde import dumps, loads
@@ -138,30 +139,35 @@ class OzonSession:
             "starting the browser: %s",
             settings.browser_executable or settings.browser_channel or "Playwright's Chromium",
         )
-        try:
-            self._playwright = sync_playwright().start()
-            self._context = self._playwright.chromium.launch_persistent_context(
-                user_data_dir=str(self._profile),
-                channel=settings.browser_channel,
-                executable_path=settings.browser_executable,
-                headless=False,
-                args=list(LAUNCH_ARGS),
-                locale="ru-RU",
-                timezone_id="Europe/Moscow",
-                viewport={"width": 1366, "height": 900},
-            )
-        except Exception:
-            # A browser that is not installed fails here, after Playwright has
-            # started; left running, it breaks every later start on this thread.
-            self._close_browser()
-            raise
-        if fresh:
-            self._seed_from_state()
-        self._page = self._context.pages[0] if self._context.pages else self._context.new_page()
-        BROWSER_ACTIVE.set(1)
-        self._page.goto(HOME_URL, wait_until="domcontentloaded", timeout=self._browser_ms(1.5))
-        self._page.wait_for_timeout(_CHALLENGE_SETTLE_MS)  # let Variti set cookies
-        return self._await_challenge()
+        hider = WindowHider() if settings.browser_hidden else None
+        args = [*LAUNCH_ARGS, hider.switch] if hider is not None else list(LAUNCH_ARGS)
+        # Hidden through the challenge too: macOS can ignore the first requests
+        # to hide an application that is still starting.
+        with hider or nullcontext():
+            try:
+                self._playwright = sync_playwright().start()
+                self._context = self._playwright.chromium.launch_persistent_context(
+                    user_data_dir=str(self._profile),
+                    channel=settings.browser_channel,
+                    executable_path=settings.browser_executable,
+                    headless=False,
+                    args=args,
+                    locale="ru-RU",
+                    timezone_id="Europe/Moscow",
+                    viewport={"width": 1366, "height": 900},
+                )
+            except Exception:
+                # A browser that is not installed fails here, after Playwright has
+                # started; left running, it breaks every later start on this thread.
+                self._close_browser()
+                raise
+            if fresh:
+                self._seed_from_state()
+            self._page = self._context.pages[0] if self._context.pages else self._context.new_page()
+            BROWSER_ACTIVE.set(1)
+            self._page.goto(HOME_URL, wait_until="domcontentloaded", timeout=self._browser_ms(1.5))
+            self._page.wait_for_timeout(_CHALLENGE_SETTLE_MS)  # let Variti set cookies
+            return self._await_challenge()
 
     def _await_challenge(self) -> str | None:
         """Return the title of a challenge page that did not clear, else None."""

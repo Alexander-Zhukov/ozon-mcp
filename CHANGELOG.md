@@ -13,6 +13,9 @@ Notable changes are documented here. The format follows
   Chromium-family browser by path; unset, Playwright's Chromium as before. Both
   at once, or a channel outside the Chromium family, stop the server at start.
   The log names the browser each time it starts.
+- `OZON_BROWSER_HIDDEN=1` keeps asking macOS to hide the browser while it
+  starts, so a desktop install does not leave a window in front of the user;
+  best-effort, the window can still show briefly. No effect elsewhere.
 
 ### Fixed
 

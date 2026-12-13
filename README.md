@@ -288,6 +288,7 @@ with mode `0600` beside the profile and is as private as the profile.
 | `OZON_STATE_PATH` | `/data/state.json` | Legacy cookie snapshot, imported once to seed a new profile |
 | `OZON_BROWSER_CHANNEL` | — | An installed browser to hold the session: `chrome`, `msedge`, or their `-beta` / `-dev` / `-canary` builds; unset is Playwright's Chromium |
 | `OZON_BROWSER_EXECUTABLE` | — | A Chromium-family browser by path, for one without a channel; not together with `OZON_BROWSER_CHANNEL` |
+| `OZON_BROWSER_HIDDEN` | `0` | On macOS, keep hiding the browser while it starts; best-effort |
 | `OZON_IMPERSONATE` | `chrome124` | curl_cffi TLS-impersonation profile |
 | `OZON_ENABLE_WRITES` | `0` | Allow cart / favorites / list / cancellation changes |
 | `OZON_ENABLE_ORDERS` | `0` | Allow `place_order` — spends money |
@@ -367,6 +368,16 @@ The image ships Playwright's Chromium only. For Chrome or Edge in a container,
 install the browser in an image built on this one — `uv run playwright install
 --with-deps msedge`, where the vendor publishes a Linux build for the platform —
 and set the channel.
+
+On a Mac desktop the window would come up in front of whoever is working there.
+`OZON_BROWSER_HIDDEN=1` asks macOS to hide the browser's application from the
+moment its process exists until it has started, and a hidden application stays
+hidden through navigation and new pages; its icon in the Dock still shows. It is
+best-effort: macOS ignores the request while the application is registering, so
+the window can show briefly — within a frame from a terminal, up to a second or
+so under launchd. Ozon's antibot refuses headless browsers, and macOS puts an
+off-screen window back on screen, so this is what is left. Elsewhere the setting
+does nothing: the image already runs the browser on a virtual display.
 
 ## When Ozon changes a page
 
