@@ -27,6 +27,7 @@ logger = logging.getLogger("ozon_mcp")
 
 _POLL_SECONDS: Final = 0.05
 _PS: Final = "/bin/ps"
+_APPKIT: Final = "/System/Library/Frameworks/AppKit.framework/AppKit"
 _PS_TIMEOUT_SECONDS: Final = 2.0
 _JOIN_TIMEOUT_SECONDS: Final = 3.0
 # Chromium ignores a switch it does not know, and does not pass it to its helpers.
@@ -51,7 +52,7 @@ class _AppKit:
 
     def __init__(self) -> None:
         objc = ctypes.CDLL(ctypes.util.find_library("objc"))
-        ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+        ctypes.CDLL(_APPKIT)
         objc.objc_getClass.restype = ctypes.c_void_p
         objc.objc_getClass.argtypes = [ctypes.c_char_p]
         objc.sel_registerName.restype = ctypes.c_void_p

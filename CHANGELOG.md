@@ -17,7 +17,7 @@ Notable changes are documented here. The format follows
   starts, so a desktop install does not leave a window in front of the user;
   best-effort, the window can still show briefly. No effect elsewhere.
 
-### Fixed
+### Changed
 
 - A browser that fails to launch — one not installed, say — stops Playwright as
   well, instead of leaving it to refuse every later start.

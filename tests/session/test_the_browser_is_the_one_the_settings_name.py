@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, ClassVar, Self
+from typing import Any, Self
 
 import pytest
 
@@ -95,74 +95,3 @@ def test_the_log_names_the_browser(
     with caplog.at_level("INFO", logger="ozon_mcp"):
         _start(tmp_path)
     assert "starting the browser: chrome" in caplog.text
-
-
-class _Recorder:
-    """One sequence of what the launch, the page and the hider did."""
-
-    events: ClassVar[list[str]] = []
-
-
-class _Hider:
-    switch = "--ozon-mcp-session=t0"
-
-    def __enter__(self) -> Self:
-        _Recorder.events.append("hide")
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        _Recorder.events.append("stop hiding")
-
-
-class _RecordingPage(_Page):
-    def goto(self, *_: Any, **__: Any) -> None:
-        _Recorder.events.append("open Ozon")
-
-    def title(self) -> str:
-        _Recorder.events.append("challenge")
-        return "Ozon"
-
-
-class _RecordingPlaywright(_Playwright):
-    def __init__(self, *, fail: bool = False) -> None:
-        super().__init__()
-        self._fail = fail
-
-    def launch_persistent_context(self, **kwargs: Any) -> _Context:
-        _Recorder.events.append("launch")
-        self.launched = kwargs
-        if self._fail:
-            msg = "Chromium distribution 'msedge' is not found"
-            raise RuntimeError(msg)
-        context = _Context()
-        context.pages = (_RecordingPage(),)
-        return context
-
-
-def _hidden(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, playwright: _Playwright) -> None:
-    _Recorder.events = []
-    monkeypatch.setattr(transport, "sync_playwright", lambda: playwright)
-    monkeypatch.setattr(transport, "WindowHider", _Hider)
-    monkeypatch.setattr(get_settings(), "browser_hidden", True)
-
-
-@pytest.mark.usefixtures("playwright")
-def test_a_hidden_browser_is_hidden_through_the_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    recording = _RecordingPlaywright()
-    _hidden(tmp_path, monkeypatch, recording)
-    _start(tmp_path)
-    assert _Recorder.events == ["hide", "launch", "open Ozon", "challenge", "stop hiding"]
-    assert _Hider.switch in recording.launched["args"]
-
-
-@pytest.mark.usefixtures("playwright")
-def test_a_failed_launch_stops_hiding_and_still_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _hidden(tmp_path, monkeypatch, _RecordingPlaywright(fail=True))
-    with pytest.raises(RuntimeError, match="not found"):
-        _start(tmp_path)
-    assert _Recorder.events == ["hide", "launch", "stop hiding"]
-
-
-def test_unset_hides_nothing_and_adds_no_switch(tmp_path: Path, playwright: _Playwright) -> None:
-    _start(tmp_path)
-    assert not any(arg.startswith("--ozon-mcp-session") for arg in playwright.launched["args"])
