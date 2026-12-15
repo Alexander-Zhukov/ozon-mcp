@@ -4,6 +4,24 @@ Notable changes are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow
 [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **The browser holding the session can be chosen.** `OZON_BROWSER_CHANNEL`
+  runs an installed Chrome or Edge, `OZON_BROWSER_EXECUTABLE` any other
+  Chromium-family browser by path; unset, Playwright's Chromium as before. Both
+  at once, or a channel outside the Chromium family, stop the server at start.
+  The log names the browser each time it starts.
+- `OZON_BROWSER_HIDDEN=1` keeps asking macOS to hide the browser while it
+  starts, so a desktop install does not leave a window in front of the user;
+  best-effort, the window can still show briefly. No effect elsewhere.
+
+### Changed
+
+- A browser that fails to launch — one not installed, say — stops Playwright as
+  well, instead of leaving it to refuse every later start.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
