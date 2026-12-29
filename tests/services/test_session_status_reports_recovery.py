@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from ozon_mcp.services.session import session_status
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
 class _FakeSession:
     def __init__(self, user: str | None, *, backup: bool, captcha: bool = False) -> None:
         self._user, self._backup = user, backup
-        self.captcha_pending = captcha
+        self.captcha = SimpleNamespace(pending=captcha)
 
     def signed_in_user(self) -> str | None:
         return self._user

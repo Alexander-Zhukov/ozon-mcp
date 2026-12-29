@@ -105,6 +105,10 @@ class IndexSync:
     def run_pass(self) -> bool:
         """One pass over every source; True when none of them failed."""
         self._requests = 0
+        if get_session().captcha.pending:
+            # Asking again would only bring the owner another picture to solve.
+            logger.info("index sync skipped: a captcha is waiting for a person")
+            return False
         if get_session().logging_in:
             # The browser is holding a login form; anything the pass asked for
             # would be asked as a guest, and could cost the account owner a code.

@@ -111,13 +111,17 @@ class CaptchaRequiredError(UpstreamError):
 
     code = ErrorCode.CAPTCHA_REQUIRED
 
-    def __init__(self) -> None:
+    def __init__(self, *, sent: bool = False) -> None:
+        where = (
+            "it was sent to their Telegram chat, where they answer with a number"
+            if sent
+            else "it is open in the window of the server's browser"
+        )
         OzonError.__init__(
             self,
-            "Ozon asks for a captcha before it answers this session again. Nothing was read. A person has to "
-            "solve it: it is open in the server's own browser, reachable through its screen (see "
-            "OZON_SCREEN_PASSWORD in the README). Tell the account owner and stop — do not retry, no request is "
-            "sent to Ozon until it is solved. search_index() still answers from the local index.",
+            "Ozon asks for a captcha before it answers this session again. Nothing was read. The account owner has "
+            f"to solve it: {where}. Tell them and stop — do not retry before they say it is done, no request is "
+            "sent to Ozon until then. search_index() still answers from the local index.",
         )
         self.status = 403
 

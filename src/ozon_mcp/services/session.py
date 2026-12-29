@@ -31,10 +31,10 @@ def session_status() -> SessionStatus:
             writes_enabled=settings.enable_writes,
             orders_enabled=settings.enable_orders,
             index_enabled=settings.index_enabled,
-            captcha_pending=session.captcha_pending,
+            captcha_pending=session.captcha.pending,
             detail=(
-                "Ozon waits for a captcha to be solved by hand in the server's browser; nothing is read until then"
-                if session.captcha_pending
+                "Ozon waits for the account owner to solve a captcha; nothing is read until then"
+                if session.captcha.pending
                 else None
             ),
         )

@@ -16,13 +16,14 @@ Notable changes are documented here. The format follows
 - `OZON_BROWSER_HIDDEN=1` keeps asking macOS to hide the browser while it
   starts, so a desktop install does not leave a window in front of the user;
   best-effort, the window can still show briefly. No effect elsewhere.
-- **A captcha is left for a person.** Ozon's demand for one is told apart from
-  the challenge a browser passes by itself: the captcha is opened in the
-  server's browser, tools answer `[captcha_required]`, and nothing is sent to
-  Ozon until it is solved. `session_status().captcha_pending` and the metric
-  `ozon_mcp_captcha_pending` report it.
-- `OZON_SCREEN_PASSWORD`: the Docker image serves the browser's screen on port
-  6080, to solve a captcha from elsewhere. Off when unset.
+- **A captcha is solved by the account owner.** Ozon's demand for one is told
+  apart from the challenge a browser passes by itself: tools answer
+  `[captcha_required]`, and nothing is sent to Ozon until it is solved.
+  `session_status().captcha_pending` and the metric `ozon_mcp_captcha_pending`
+  report it.
+- `OZON_TELEGRAM_BOT_TOKEN`, `OZON_TELEGRAM_CHAT_ID`: the captcha is sent to the
+  owner's Telegram chat, where they answer with a number. Unset, it waits in the
+  browser's window.
 - `OZON_INDEX_PASS_REQUESTS` (400): a sync pass makes a limited number of
   requests and leaves the rest to the next one.
 

@@ -107,9 +107,9 @@ a person. A signed-out session raises everywhere rather than answering with an e
 recover with start_login(login) and submit_login_code(code), which needs a code only the account
 owner receives — so ask, never guess.
 
-[captcha_required] (session_status().captcha_pending) means Ozon wants a person at the server's
-browser. Tell the account owner that a captcha is waiting and stop: nothing is sent to Ozon until it
-is solved, so retrying only repeats the message. search_index() keeps answering meanwhile.
+[captcha_required] (session_status().captcha_pending) means Ozon wants the account owner to solve a
+captcha; the error says where it waits for them. Tell them and stop: nothing is sent to Ozon until it
+is solved, so retry only when they say it is done. search_index() keeps answering meanwhile.
 
 Paying by card finishes on Ozon's bank domain, which asks the account to sign in to the bank —
 this server holds no banking credentials. pay_order drives it to that point and reports what is

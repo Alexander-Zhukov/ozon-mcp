@@ -26,15 +26,4 @@ fi
 
 fluxbox >/tmp/fluxbox.log 2>&1 &
 sleep 1
-
-# The browser's screen, for a person to solve a captcha Ozon asks for. It is the
-# signed-in account itself, so it exists only when a password is set.
-if [ -n "${OZON_SCREEN_PASSWORD:-}" ]; then
-    (umask 077 && printf '%s\n' "$OZON_SCREEN_PASSWORD" >/tmp/screen.pw)
-    x11vnc -display :99 -forever -shared -localhost -rfbport 5900 \
-        -passwdfile /tmp/screen.pw -quiet >/tmp/x11vnc.log 2>&1 &
-    websockify --web /usr/share/novnc 6080 localhost:5900 >/tmp/websockify.log 2>&1 &
-fi
-unset OZON_SCREEN_PASSWORD
-
 exec uv run --no-dev python -m ozon_mcp

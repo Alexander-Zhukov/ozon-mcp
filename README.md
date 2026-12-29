@@ -304,7 +304,7 @@ with mode `0600` beside the profile and is as private as the profile.
 | `OZON_INDEX_RETRY_SECONDS` | `3600` | Wait after a failed sync pass; doubled with every failure in a row, up to the refresh interval |
 | `OZON_INDEX_PAUSE_SECONDS` | `5` | Average wait between two index requests to Ozon |
 | `OZON_INDEX_PASS_REQUESTS` | `400` | Requests one sync pass may make; the rest waits for the next |
-| `OZON_SCREEN_PASSWORD` | — | Docker image only: serve the browser's screen on port 6080 with this password |
+| `OZON_TELEGRAM_BOT_TOKEN` / `OZON_TELEGRAM_CHAT_ID` | — | Send a captcha to this chat and take the answer there; both or neither |
 | `OZON_REQUEST_TIMEOUT` | `30` | Seconds for one HTTP call |
 | `OZON_REQUEST_ATTEMPTS` | `3` | Attempts before a call is reported as failed |
 | `OZON_RETRY_BACKOFF_SECONDS` | `1` | Base wait between attempts, doubled and jittered |
@@ -418,22 +418,28 @@ timeout is ten seconds; give it more (`stop_grace_period: 60s`, or
 ## When Ozon asks for a captcha
 
 Ozon can answer a session with a captcha instead of a page, most often after
-many requests in a short time. A person has to solve it; the server does not
-try. It leaves the captcha open in its browser, answers every tool with
-`[captcha_required]` and sends Ozon nothing until it is solved, then goes on by
-itself. `session_status().captcha_pending` and the metric
-`ozon_mcp_captcha_pending` report it. One left unsolved for half an hour is
-asked for anew by the next call.
+many requests in a short time. The account owner has to solve it; the server
+does not try, and no tool hands the picture to an agent. It answers every tool
+with `[captcha_required]`, sends Ozon nothing until the captcha is solved, then
+goes on by itself. `session_status().captcha_pending` and the metric
+`ozon_mcp_captcha_pending` report it.
 
-On a desktop the browser is a window on the screen. In a container, set
-`OZON_SCREEN_PASSWORD` (up to eight characters, a VNC limit) and the image
-serves the browser's screen at `:6080/vnc.html`. That screen is the signed-in
-account, so publish the port on localhost only and reach it through a tunnel:
+**On a desktop** the captcha opens in the server's browser window: move the
+slider there. With `OZON_BROWSER_HIDDEN=1` bring the browser back from the Dock
+first.
 
-```bash
-docker run … -e OZON_SCREEN_PASSWORD=… -p 127.0.0.1:6080:6080 ozon-mcp
-ssh -L 6080:127.0.0.1:6080 <host>   # then open http://localhost:6080/vnc.html
-```
+**On a server** it is sent to a Telegram chat. The picture carries a scale; the
+owner replies with the number under the notch the piece belongs to, sees where
+the piece landed, adjusts it with the buttons and lets it go.
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and send it any
+   message. It has to be a bot of its own: Telegram delivers a bot's messages to
+   one reader only.
+2. Set `OZON_TELEGRAM_BOT_TOKEN` and `OZON_TELEGRAM_CHAT_ID`, the id of your
+   private chat with it. Answers are taken from that chat alone.
+
+The chat is read only while a captcha waits. One left without an answer for half
+an hour is asked for anew by the next tool call; the index sync never asks twice.
 
 ## Several agents at once
 

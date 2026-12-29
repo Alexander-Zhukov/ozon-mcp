@@ -26,7 +26,7 @@ import threading
 import time
 from contextlib import nullcontext, suppress
 from pathlib import Path
-from typing import Any, Final, NoReturn, Self
+from typing import Any, Final, Self
 from urllib.parse import quote
 
 from curl_cffi import requests as curl_requests
@@ -42,11 +42,11 @@ from ozon_mcp.constants import (
     WIDGET_URL,
 )
 from ozon_mcp.errors import CaptchaRequiredError, OzonError, RateLimitedError, SessionExpiredError, UpstreamError
+from ozon_mcp.session.captcha import WaitingCaptcha
 from ozon_mcp.session.window import WindowHider
 from ozon_mcp.settings import get_settings
 from ozon_mcp.utils.observability import (
     BROWSER_ACTIVE,
-    CAPTCHA_PENDING,
     SESSION_BOOTSTRAPS,
     UPSTREAM_LATENCY,
     UPSTREAM_REQUESTS,
@@ -59,10 +59,7 @@ _ANTIBOT: Final = re.compile(r"antibot|ограничен|нет соедине�
 _CHALLENGE_SETTLE_MS: Final = 12_000
 _CHALLENGE_POLL_MS: Final = 2_000
 _BROWSER_START_ATTEMPTS: Final = 2
-_CAPTCHA_PAGE: Final = "/captcha.html"
-# A captcha left unsolved this long is asked for anew by the next call: the page
-# on the screen may have expired, and Ozon may have dropped the demand itself.
-_CAPTCHA_STALE_SECONDS: Final = 1800
+_CAPTCHA_LOAD_MS: Final = 4_000
 # Cookies that carry the login; only these are worth syncing back to the browser.
 _SESSION_COOKIES: Final[frozenset[str]] = frozenset({
     "__Secure-access-token",
@@ -142,7 +139,7 @@ class OzonSession:
         self._synced: dict[str, str] = {}
         self._logging_in = False
         self._last_used = 0.0
-        self._captcha_since: float | None = None
+        self.captcha = WaitingCaptcha(self._lock, lambda: self._page, self._harvest)
 
     # -- browser lifecycle ---------------------------------------------------
     def _launch_browser(self) -> None:
@@ -384,38 +381,13 @@ class OzonSession:
         self._page.wait_for_timeout(_CHALLENGE_SETTLE_MS)  # let Variti set cookies
         return self._await_challenge()
 
-    # -- captcha -------------------------------------------------------------
-    @property
-    def captcha_pending(self) -> bool:
-        """Whether Ozon is waiting for a person to solve a captcha."""
-        return self._captcha_since is not None
-
-    def _show_captcha(self, url: str) -> NoReturn:
-        """Leave the captcha open in the browser for a person, and say so."""
-        self._captcha_since = time.monotonic()
-        CAPTCHA_PENDING.set(1)
-        logger.warning("Ozon asks for a captcha; it is open in the browser and has to be solved by hand")
+    def _show_captcha(self, url: str) -> CaptchaRequiredError:
+        """Open the captcha in the browser and leave it there for a person."""
         with suppress(Exception):
             self._ensure_browser()
             self._page.goto(url, wait_until="domcontentloaded", timeout=self._browser_ms())
-        raise CaptchaRequiredError
-
-    def _hold_for_captcha(self) -> None:
-        """Send nothing while a captcha waits; go on once a person has solved it."""
-        if self._captcha_since is None:
-            return
-        if self._page is not None and _CAPTCHA_PAGE not in str(self._page.url):
-            logger.info("the captcha is solved, going on")
-            self._forget_captcha()
-            self._harvest()
-        elif time.monotonic() - self._captcha_since < _CAPTCHA_STALE_SECONDS:
-            raise CaptchaRequiredError
-        else:
-            self._forget_captcha()
-
-    def _forget_captcha(self) -> None:
-        self._captcha_since = None
-        CAPTCHA_PENDING.set(0)
+            self._page.wait_for_timeout(_CAPTCHA_LOAD_MS)
+        return self.captcha.wait()
 
     # -- persistence ---------------------------------------------------------
     def save_state(self) -> None:
@@ -515,7 +487,7 @@ class OzonSession:
         with self._lock:
             status, text, retry_after = 0, "", None
             started = time.monotonic()
-            self._hold_for_captcha()
+            self.captcha.hold()
             for attempt in range(1, attempts + 1):
                 self._ensure_http()
                 headers = dict(self._headers)
@@ -540,7 +512,7 @@ class OzonSession:
                 captcha = _captcha_url(text) if status == _FORBIDDEN else None
                 if captcha:
                     UPSTREAM_REQUESTS.labels(backend=backend, outcome="captcha").inc()
-                    self._show_captcha(captcha)
+                    raise self._show_captcha(captcha)
                 if self._blocked(status, text):
                     UPSTREAM_REQUESTS.labels(backend=backend, outcome="rechallenge").inc()
                     if attempt < attempts:
@@ -637,7 +609,7 @@ class OzonSession:
         """
         with self._lock:
             # Navigating would take the captcha off the screen before anyone solved it.
-            self._hold_for_captcha()
+            self.captcha.hold()
             self._ensure_browser()
             url = HOME_URL.rstrip("/") + path if path.startswith("/") else path
             self._page.goto(url, wait_until="domcontentloaded", timeout=self._browser_ms())

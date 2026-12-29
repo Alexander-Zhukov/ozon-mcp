@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, override
 import pytest
 
 from ozon_mcp.errors import CaptchaRequiredError
-from ozon_mcp.session import transport
+from ozon_mcp.session import captcha
 from ozon_mcp.session.transport import OzonSession
 from ozon_mcp.utils.serde import dumps
 
@@ -78,7 +78,7 @@ def test_a_captcha_is_opened_on_the_screen_and_not_retried(tmp_path: Path) -> No
         session.fetch("/my/orderlist")
     assert (session.http.calls, session.rebootstraps) == (1, 0)
     assert session._page.url == CAPTCHA_URL
-    assert session.captcha_pending is True
+    assert session.captcha.pending is True
 
 
 def test_nothing_is_sent_while_it_waits(tmp_path: Path) -> None:
@@ -105,16 +105,16 @@ def test_work_goes_on_once_it_is_solved(tmp_path: Path) -> None:
     session._page.url = "https://www.ozon.ru/"  # solving it leads back to the site
     assert session.fetch("/my/orderlist")["_httpStatus"] == 200
     assert session.harvested == 1, "the cookies the captcha was traded for were not taken"
-    assert session.captcha_pending is False
+    assert session.captcha.pending is False
 
 
 def test_one_left_for_long_is_asked_for_anew(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     session = _Session(tmp_path, CAPTCHA, PAGE)
     with pytest.raises(CaptchaRequiredError):
         session.fetch("/my/orderlist")
-    shown = session._captcha_since or 0.0
-    clock = SimpleNamespace(now=shown + transport._CAPTCHA_STALE_SECONDS - 1)
-    monkeypatch.setattr(transport.time, "monotonic", lambda: clock.now)
+    shown = session.captcha._since or 0.0
+    clock = SimpleNamespace(now=shown + captcha.STALE_SECONDS - 1)
+    monkeypatch.setattr(captcha.time, "monotonic", lambda: clock.now)
     with pytest.raises(CaptchaRequiredError):
         session.fetch("/my/orderlist")
     clock.now += 2
@@ -122,8 +122,31 @@ def test_one_left_for_long_is_asked_for_anew(tmp_path: Path, monkeypatch: pytest
     assert session.http.calls == 2
 
 
+@pytest.mark.parametrize(("told", "where"), [(True, "Telegram"), (False, "window")])
+def test_the_owner_is_told_where_it_waits(tmp_path: Path, *, told: bool, where: str) -> None:
+    session = _Session(tmp_path, CAPTCHA)
+    calls: list[str] = []
+    if told:
+        session.captcha.on_waiting = lambda: calls.append("asked")
+    for _ in range(2):
+        with pytest.raises(CaptchaRequiredError, match=where):
+            session.fetch("/my/orderlist")
+    assert calls == (["asked"] if told else []), "the owner is asked once per captcha"
+
+
+def test_letting_go_reports_whether_ozon_accepted_it(tmp_path: Path) -> None:
+    session = _Session(tmp_path, CAPTCHA)
+    with pytest.raises(CaptchaRequiredError):
+        session.fetch("/my/orderlist")
+    assert session.captcha.release() is False
+    session._page.url = "https://www.ozon.ru/"
+    assert session.captcha.release() is True
+    assert (session.captcha.pending, session.harvested) == (False, 1)
+    assert session.captcha.picture() is None
+
+
 def test_a_plain_challenge_is_still_the_browsers_to_pass(tmp_path: Path) -> None:
     session = _Session(tmp_path, CHALLENGE, PAGE)
     assert session.fetch("/my/orderlist")["_httpStatus"] == 200
     assert session.rebootstraps == 1
-    assert session.captcha_pending is False
+    assert session.captcha.pending is False

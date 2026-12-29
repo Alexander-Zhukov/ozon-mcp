@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from typing import TYPE_CHECKING
 
+from ozon_mcp.session.captcha_chat import CaptchaChat
 from ozon_mcp.session.transport import OzonSession
 from ozon_mcp.settings import get_settings
 
@@ -26,6 +27,15 @@ def get_session() -> OzonSession:
     that had already succeeded.
     """
     session = OzonSession()
+    settings = get_settings()
+    if settings.telegram_bot_token is not None and settings.telegram_chat_id is not None:
+        chat = CaptchaChat(
+            settings.telegram_bot_token.get_secret_value(),
+            settings.telegram_chat_id,
+            session.captcha,
+            lambda work: get_executor().submit(work).result(),
+        )
+        session.captcha.on_waiting = chat.ask
 
     def flush() -> None:
         # Interpreter shutdown is a hostile place to raise from.

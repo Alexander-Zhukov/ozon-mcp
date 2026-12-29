@@ -6,6 +6,7 @@ the seam the tests replace — the factory, not the methods on it.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 from ozon_mcp.utils.serde import dumps
@@ -32,7 +33,7 @@ class FakeSession:
         self.performed: list[tuple[str, Any]] = []
         self.posted: list[tuple[str, Any]] = []
         self.logging_in = False
-        self.captcha_pending = False
+        self.captcha = SimpleNamespace(pending=False)
 
     def _match(self, table: dict[str, Any], key: str) -> Any:
         for pattern, answer in table.items():

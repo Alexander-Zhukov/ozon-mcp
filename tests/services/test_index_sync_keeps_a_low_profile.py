@@ -83,6 +83,12 @@ def test_a_captcha_ends_the_pass_and_is_named(session: FakeSession, index_store:
     assert error.startswith("[captcha_required]")
 
 
+def test_a_waiting_captcha_is_not_asked_for_again(session: FakeSession, index_store: IndexStore) -> None:
+    session.captcha.pending = True
+    assert IndexSync(index_store).run_pass() is False
+    assert session.fetched == []
+
+
 @pytest.mark.parametrize(("failures", "hours"), [(0, 24), (1, 1), (2, 2), (3, 4), (5, 16), (6, 24), (500, 24)])
 def test_failed_passes_move_further_apart(monkeypatch: pytest.MonkeyPatch, failures: int, hours: int) -> None:
     monkeypatch.setattr(get_settings(), "index_refresh_seconds", 24 * 3600.0)
