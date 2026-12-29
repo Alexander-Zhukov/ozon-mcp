@@ -22,6 +22,9 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "rate_limited"
     """Ozon is throttling this session. Waiting helps; retrying at once does not."""
 
+    CAPTCHA_REQUIRED = "captcha_required"
+    """Ozon wants a person to solve a captcha. Retrying does not help; a person does."""
+
     SESSION_EXPIRED = "session_expired"
     """The stored session is signed out; recovery needs a one-time code."""
 
@@ -95,6 +98,28 @@ class RateLimitedError(UpstreamError):
             "Nothing was read. Slow down or try again later.",
         )
         self.status = 429
+
+
+class CaptchaRequiredError(UpstreamError):
+    """Ozon asks to confirm that a person is at the browser.
+
+    Kept apart from other refusals because nothing the server or its caller can
+    do clears it: every further request is refused the same way, and each one
+    makes the session look more like a robot. So none are sent until the captcha,
+    left open in the server's browser, has been solved by hand.
+    """
+
+    code = ErrorCode.CAPTCHA_REQUIRED
+
+    def __init__(self) -> None:
+        OzonError.__init__(
+            self,
+            "Ozon asks for a captcha before it answers this session again. Nothing was read. A person has to "
+            "solve it: it is open in the server's own browser, reachable through its screen (see "
+            "OZON_SCREEN_PASSWORD in the README). Tell the account owner and stop — do not retry, no request is "
+            "sent to Ozon until it is solved. search_index() still answers from the local index.",
+        )
+        self.status = 403
 
 
 class WritesDisabledError(OzonError):

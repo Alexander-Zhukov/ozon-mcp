@@ -75,15 +75,20 @@ class OzonSettings(BaseSettings):
     index_path: Path = Path("/data/index.sqlite")
     """SQLite file of the local index."""
 
-    index_refresh_seconds: float = 21600.0
+    index_refresh_seconds: float = 86400.0
     """How long after a finished sync pass the next one starts."""
 
-    index_retry_seconds: float = 900.0
-    """How long after a failed sync pass the next one starts."""
+    index_retry_seconds: float = 3600.0
+    """How long after a failed sync pass the next one starts. Doubled with every
+    failure in a row, up to the refresh interval."""
 
-    index_pause_seconds: float = 1.0
-    """Wait between two index requests to Ozon. The first pass makes thousands
-    of them, and this is what keeps it from looking like a crawler."""
+    index_pause_seconds: float = 5.0
+    """Average wait between two index requests to Ozon; each wait is between half
+    and one and a half of it."""
+
+    index_pass_requests: int = 400
+    """How many requests one sync pass may make. What is left waits for the next
+    pass, so the first reading of an old account takes several."""
 
     request_timeout: float = 30.0
     """Seconds to wait for one HTTP call to Ozon."""

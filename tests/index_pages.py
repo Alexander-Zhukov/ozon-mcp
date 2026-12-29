@@ -241,7 +241,7 @@ def fill(store: IndexStore) -> None:
         [line("100", "Кофемолка Bosch TSM6A013B", "2 152,50 ₽", seller="Ozon")],
         final=True,
     )
-    store.replace_purchases([
+    store.add_purchases([
         Tile(sku="100", title="Кофемолка Bosch TSM6A013B", price="2 990 ₽"),
         Tile(sku="900", title="Чехол для телефона 100%_прозрачный", price="199 ₽"),
     ])

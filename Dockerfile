@@ -18,7 +18,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project \
     && uv run playwright install --with-deps chromium \
     && apt-get update \
-    && apt-get install -y --no-install-recommends xvfb fluxbox \
+    && apt-get install -y --no-install-recommends xvfb fluxbox x11vnc novnc websockify \
     && rm -rf /var/lib/apt/lists/*
 
 COPY src ./src
@@ -32,5 +32,7 @@ VOLUME ["/data"]
 
 # Only listened on when OZON_TRANSPORT=sse; serves both /sse and /metrics.
 EXPOSE 8084
+# The browser's screen, served only when OZON_SCREEN_PASSWORD is set.
+EXPOSE 6080
 
 ENTRYPOINT ["./entrypoint.sh"]

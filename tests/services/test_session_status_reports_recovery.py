@@ -11,8 +11,9 @@ if TYPE_CHECKING:
 
 
 class _FakeSession:
-    def __init__(self, user: str | None, *, backup: bool) -> None:
+    def __init__(self, user: str | None, *, backup: bool, captcha: bool = False) -> None:
         self._user, self._backup = user, backup
+        self.captcha_pending = captcha
 
     def signed_in_user(self) -> str | None:
         return self._user
@@ -26,6 +27,15 @@ def test_signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
     status = session_status()
     assert status.signed_in is True
     assert status.user_id == "44563249"
+
+
+def test_a_waiting_captcha_is_reported_beside_the_sign_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _FakeSession("44563249", backup=True, captcha=True)
+    monkeypatch.setattr("ozon_mcp.services.session.get_session", lambda: fake)
+    status = session_status()
+    assert (status.signed_in, status.captcha_pending) == (True, True)
+    assert status.detail is not None
+    assert "captcha" in status.detail
 
 
 def test_signed_out_with_a_backup_says_it_will_retry(monkeypatch: pytest.MonkeyPatch) -> None:

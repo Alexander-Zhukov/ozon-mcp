@@ -228,11 +228,11 @@ Pay-on-delivery avoids the whole thing.
 not been read to its end, and `orders_back_to` is how far it reaches — so
 "not found" means "not found that far back". A product listed under source
 `purchases` is a row of «Купленные товары» with no indexed order behind it: a
-name and today's price, not proof it was received. Prices of saved items are as
+name and a catalogue price, not proof it was received. Prices of saved items are as
 of the list's last sync.
 
 **Errors carry a code as well as a sentence** — `[rate_limited]`,
-`[session_expired]`, `[writes_disabled]`, `[orders_disabled]`,
+`[captcha_required]`, `[session_expired]`, `[writes_disabled]`, `[orders_disabled]`,
 `[index_disabled]`, `[total_mismatch]`, `[upstream_unavailable]`. Branch on the code; the sentence is
 written to be relayed to a person. A failure never arrives as an empty result: a
 502 or a timeout raises, because "no orders" and "Ozon did not answer" are
@@ -249,7 +249,7 @@ copy in SQLite and searches that instead.
 |---|---|
 | `orders` | Order number, the day it was placed, status date, state |
 | `order_items` | Per order line: sku, title, variant, seller, quantity, price paid, parcel, its outcome and the day it settled |
-| `purchases` | «Купленные товары»: sku, title, today's price |
+| `purchases` | «Купленные товары»: sku, title, catalogue price when read |
 | `lists`, `saved_items` | Favorites, wishlists and selections with their products and listed prices |
 | `products` | Per sku: title, description, characteristics, whether it was on sale |
 | `sync_state` | Per source: last successful sync, whether it reached the end, the last error |
@@ -261,12 +261,16 @@ order was placed — taken from the order's own page, since the order list print
 a status date only.
 
 A sync pass runs at start and then every `OZON_INDEX_REFRESH_SECONDS`. It reads
-the saved lists, the orders, «Купленные товары» and the product cards the index
-lacks. An order whose outcome is settled is opened once and a product card is
-read once, so the first pass is the long one — a request per order and two per
-product, a pause apart — and every later pass reads what changed: orders still in flight, new archive rows
-down to the first known page, the lists, and the cards of new products. A pass
-that was interrupted resumes from what the index already holds.
+the saved lists, the orders, the new end of «Купленные товары» and the product
+cards the index lacks. An order whose outcome is settled is opened once and a
+product card is read once, so the first reading is the long one — a request per
+order and two per product — and later passes read what changed: orders still in
+flight, new archive rows down to the first known page, the lists, and the cards
+of new products.
+
+A pass makes at most `OZON_INDEX_PASS_REQUESTS` requests and the next one goes on
+from what the index already holds, so the first reading of an old account takes
+several days. Reading faster is what brings a captcha.
 
 Every request of a pass is a job of its own on the session's worker thread,
 `OZON_INDEX_PAUSE_SECONDS` apart, so a tool call waits for one request at most
@@ -296,9 +300,11 @@ with mode `0600` beside the profile and is as private as the profile.
 | `OZON_ENABLE_DEBUG` | `0` | Allow `inspect_page` — raw widget states of any page of the account |
 | `OZON_INDEX_ENABLED` | `0` | Keep the local index and sync it in the background |
 | `OZON_INDEX_PATH` | `/data/index.sqlite` | SQLite file of the local index |
-| `OZON_INDEX_REFRESH_SECONDS` | `21600` | Wait after a finished sync pass before the next |
-| `OZON_INDEX_RETRY_SECONDS` | `900` | Wait after a failed sync pass before the next |
-| `OZON_INDEX_PAUSE_SECONDS` | `1` | Wait between two index requests to Ozon |
+| `OZON_INDEX_REFRESH_SECONDS` | `86400` | Wait after a finished sync pass before the next |
+| `OZON_INDEX_RETRY_SECONDS` | `3600` | Wait after a failed sync pass; doubled with every failure in a row, up to the refresh interval |
+| `OZON_INDEX_PAUSE_SECONDS` | `5` | Average wait between two index requests to Ozon |
+| `OZON_INDEX_PASS_REQUESTS` | `400` | Requests one sync pass may make; the rest waits for the next |
+| `OZON_SCREEN_PASSWORD` | — | Docker image only: serve the browser's screen on port 6080 with this password |
 | `OZON_REQUEST_TIMEOUT` | `30` | Seconds for one HTTP call |
 | `OZON_REQUEST_ATTEMPTS` | `3` | Attempts before a call is reported as failed |
 | `OZON_RETRY_BACKOFF_SECONDS` | `1` | Base wait between attempts, doubled and jittered |
@@ -408,6 +414,26 @@ the disk when Chromium closes, and the server closes it once it is told to stop
 takes. A container killed sooner comes back signed out. Docker's default stop
 timeout is ten seconds; give it more (`stop_grace_period: 60s`, or
 `docker stop -t 60`).
+
+## When Ozon asks for a captcha
+
+Ozon can answer a session with a captcha instead of a page, most often after
+many requests in a short time. A person has to solve it; the server does not
+try. It leaves the captcha open in its browser, answers every tool with
+`[captcha_required]` and sends Ozon nothing until it is solved, then goes on by
+itself. `session_status().captcha_pending` and the metric
+`ozon_mcp_captcha_pending` report it. One left unsolved for half an hour is
+asked for anew by the next call.
+
+On a desktop the browser is a window on the screen. In a container, set
+`OZON_SCREEN_PASSWORD` (up to eight characters, a VNC limit) and the image
+serves the browser's screen at `:6080/vnc.html`. That screen is the signed-in
+account, so publish the port on localhost only and reach it through a tunnel:
+
+```bash
+docker run … -e OZON_SCREEN_PASSWORD=… -p 127.0.0.1:6080:6080 ozon-mcp
+ssh -L 6080:127.0.0.1:6080 <host>   # then open http://localhost:6080/vnc.html
+```
 
 ## Several agents at once
 

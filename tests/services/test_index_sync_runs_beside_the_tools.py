@@ -155,7 +155,8 @@ def test_the_pause_separates_the_requests(
     monkeypatch.setattr(get_settings(), "index_pause_seconds", 0.02)
     started = time.monotonic()
     IndexSync(index_store).run_pass()
-    assert time.monotonic() - started >= 0.02 * len(session.fetched)
+    # Each wait is at least half of the average asked for.
+    assert time.monotonic() - started >= 0.01 * len(session.fetched)
 
 
 @pytest.mark.parametrize("enabled", [True, False])

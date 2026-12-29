@@ -220,10 +220,18 @@ class IndexStore:
                 (date, number, date),
             )
 
-    def replace_purchases(self, tiles: Sequence[Tile]) -> None:
+    def known_purchases(self) -> set[str]:
+        with self._connect() as db:
+            return {row["sku"] for row in db.execute("SELECT sku FROM purchases")}
+
+    def add_purchases(self, tiles: Sequence[Tile]) -> None:
+        """Add rows of «Купленные товары», refreshing the ones already held.
+
+        Added rather than replaced: nothing leaves that list, and a pass reads
+        only its new end.
+        """
         stamp = now()
         with self._connect() as db:
-            db.execute("DELETE FROM purchases")
             db.executemany(
                 "INSERT OR REPLACE INTO purchases (sku, title, url, price_text, search_text, synced_at) "
                 "VALUES (?, ?, ?, ?, ?, ?)",

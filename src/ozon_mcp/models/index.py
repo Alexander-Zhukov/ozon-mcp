@@ -30,7 +30,8 @@ class BoughtHit(OzonModel):
     )
     price_paid: str | None = Field(default=None, description="What was paid for this line, as Ozon renders it.")
     price_now: str | None = Field(
-        default=None, description="Today's catalogue price from «Купленные товары»; not what was paid."
+        default=None,
+        description="Catalogue price in «Купленные товары» when the index read the row; not what was paid.",
     )
     shipment_status: str | None = Field(default=None, description='Ozon\'s word for the parcel: "Получен", "Отменён".')
     received: bool | None = Field(
