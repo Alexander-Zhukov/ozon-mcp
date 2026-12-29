@@ -2,6 +2,7 @@
 
 from ozon_mcp.utils.observability.metrics import (
     BROWSER_ACTIVE,
+    CAPTCHA_PENDING,
     INDEX_LAST_RUN_SUCCESS,
     INDEX_LAST_SUCCESS,
     INDEX_ROWS,
@@ -14,6 +15,7 @@ from ozon_mcp.utils.observability.metrics import (
 
 __all__ = [
     "BROWSER_ACTIVE",
+    "CAPTCHA_PENDING",
     "INDEX_LAST_RUN_SUCCESS",
     "INDEX_LAST_SUCCESS",
     "INDEX_ROWS",

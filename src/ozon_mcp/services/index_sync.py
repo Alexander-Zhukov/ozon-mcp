@@ -6,12 +6,14 @@ outcome is settled is never opened twice and a product card is read once, so
 the first pass is the long one and every later pass reads what changed.
 
 Every request goes through the session's one worker thread as a job of its
-own, with a pause before the next. A pass therefore never holds the session for
-longer than one request, and a tool call waits for one request at most — even
-during the first pass, which makes thousands of them.
+own, with a pause before the next, so a tool call waits for one request at most.
+A pass is also bounded: it makes a limited number of requests and leaves the
+rest to the next one, and passes that fail move further apart. The sync shares
+the session with the tools, and reading too eagerly costs both of them a captcha.
 """
 
 import logging
+import secrets
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -20,7 +22,7 @@ from itertools import islice
 from typing import Final
 
 from ozon_mcp.dependencies import get_executor, get_session
-from ozon_mcp.errors import OzonError, SessionExpiredError
+from ozon_mcp.errors import CaptchaRequiredError, OzonError, SessionExpiredError
 from ozon_mcp.models.catalog import Tile
 from ozon_mcp.models.enums import IndexSource, OrderState
 from ozon_mcp.models.orders import Order
@@ -49,6 +51,10 @@ class _StoppedError(Exception):
     """The server is shutting down; the pass ends where it stands."""
 
 
+class _PassSpentError(Exception):
+    """The pass has made all the requests it may; the next one goes on."""
+
+
 class IndexSync:
     """Runs sync passes on a thread of its own."""
 
@@ -58,6 +64,7 @@ class IndexSync:
         self._wake = threading.Event()
         self._running = threading.Event()
         self._thread: threading.Thread | None = None
+        self._requests = 0
 
     @property
     def running(self) -> bool:
@@ -79,14 +86,29 @@ class IndexSync:
         self._wake.set()
 
     def _loop(self) -> None:
-        settings = get_settings()
+        failures = 0
         while not self._stop.is_set():
             self._wake.clear()
-            succeeded = self.run_pass()
-            self._wake.wait(settings.index_refresh_seconds if succeeded else settings.index_retry_seconds)
+            failures = 0 if self.run_pass() else failures + 1
+            self._wake.wait(self.next_wait(failures))
+
+    @staticmethod
+    def next_wait(failures: int) -> float:
+        """Seconds until the next pass, longer with every failure in a row."""
+        settings = get_settings()
+        if not failures:
+            return settings.index_refresh_seconds
+        # The exponent is capped only to keep the number finite; the interval caps the wait.
+        doubled = settings.index_retry_seconds * float(1 << min(failures - 1, 16))
+        return min(doubled, settings.index_refresh_seconds)
 
     def run_pass(self) -> bool:
-        """One pass over every source; True when all of them finished."""
+        """One pass over every source; True when none of them failed."""
+        self._requests = 0
+        if get_session().captcha.pending:
+            # Asking again would only bring the owner another picture to solve.
+            logger.info("index sync skipped: a captcha is waiting for a person")
+            return False
         if get_session().logging_in:
             # The browser is holding a login form; anything the pass asked for
             # would be asked as a guest, and could cost the account owner a code.
@@ -114,11 +136,14 @@ class IndexSync:
             started = time.monotonic()
             try:
                 complete = sync()
-            except SessionExpiredError as error:
-                # Nothing else will answer either; wait for a login.
+            except (SessionExpiredError, CaptchaRequiredError) as error:
+                # Nothing else will answer either, until a person logs in or solves it.
                 self._store.mark(source, complete=False, error=str(error))
-                logger.warning("index sync stopped at %s: the session is signed out", source)
+                logger.warning("index sync stopped at %s: [%s]", source, error.code)
                 return False
+            except _PassSpentError:
+                logger.info("index sync paused at %s after %d requests", source, self._requests)
+                return succeeded
             except OzonError as error:
                 self._store.mark(source, complete=False, error=str(error))
                 logger.warning("index sync of %s failed", source, exc_info=True)
@@ -149,10 +174,14 @@ class IndexSync:
     # -- one request at a time ----------------------------------------------
     def _call[T](self, work: Callable[[], T]) -> T:
         """Run one request on the session thread, then pause."""
+        settings = get_settings()
         if self._stop.is_set():
             raise _StoppedError
+        if self._requests >= settings.index_pass_requests:
+            raise _PassSpentError
+        self._requests += 1
         result = get_executor().submit(work).result()
-        if self._stop.wait(get_settings().index_pause_seconds):
+        if self._stop.wait(settings.index_pause_seconds * (0.5 + secrets.randbelow(1001) / 1000)):
             raise _StoppedError
         return result
 
@@ -237,7 +266,18 @@ class IndexSync:
         self._store.put_order(number, row, items, final=final)
 
     def _sync_purchases(self) -> bool:
-        self._store.replace_purchases(self._tiles(catalog.purchases_path()))
+        """Read the new end of «Купленные товары», newest first.
+
+        Once the list has been read to its end, a pass leaves it at the first
+        page that names nothing new. The price kept with a row is therefore the
+        one shown when the row was read.
+        """
+        known = self._store.known_purchases()
+        caught_up = self._store.source_complete(SOURCE_PURCHASES)
+        for fresh, _ in self._pages(lambda: catalog.walk_tiles(catalog.purchases_path())):
+            self._store.add_purchases(fresh)
+            if caught_up and all(tile.sku in known for tile in fresh):
+                return True
         return True
 
     def _sync_products(self) -> bool:
@@ -248,7 +288,7 @@ class IndexSync:
                 card = self._call(lambda sku=sku: catalog.product_details(sku))
                 found = bool(card.title or card.characteristics)
                 described = self._call(lambda sku=sku: catalog.get_description(sku)) if found else None
-            except SessionExpiredError:
+            except (SessionExpiredError, CaptchaRequiredError):
                 raise
             except OzonError as error:
                 # A card Ozon has removed answers 404; that is the card being

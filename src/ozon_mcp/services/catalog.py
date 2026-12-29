@@ -371,12 +371,12 @@ def walk_tiles(
         advanced = False
         for following in next_pages(data):
             page = session.fetch(following, backend="entrypoint")
-            if parse.parse_tiles(page):
-                data, advanced = page, True
-                break
-            # An upstream hiccup reads the same as the end of the list.
-            page = session.fetch(following, backend="entrypoint")
-            if parse.parse_tiles(page):
+            if not parse.parse_tiles(page):
+                # An upstream hiccup reads the same as the end of the list.
+                page = session.fetch(following, backend="entrypoint")
+            # A page that only repeats what was read is not a continuation: past
+            # the end some lists serve their last page again, for as long as asked.
+            if any(tile.sku and tile.sku not in seen for tile in parse.parse_tiles(page)):
                 data, advanced = page, True
                 break
         if not advanced:

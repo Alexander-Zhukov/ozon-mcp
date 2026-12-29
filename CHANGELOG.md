@@ -16,9 +16,31 @@ Notable changes are documented here. The format follows
 - `OZON_BROWSER_HIDDEN=1` keeps asking macOS to hide the browser while it
   starts, so a desktop install does not leave a window in front of the user;
   best-effort, the window can still show briefly. No effect elsewhere.
+- **A captcha is solved by the account owner.** Ozon's demand for one is told
+  apart from the challenge a browser passes by itself: tools answer
+  `[captcha_required]`, and nothing is sent to Ozon until it is solved.
+  `session_status().captcha_pending` and the metric `ozon_mcp_captcha_pending`
+  report it.
+- `OZON_TELEGRAM_BOT_TOKEN`, `OZON_TELEGRAM_CHAT_ID`: the captcha is sent to the
+  owner's Telegram chat, where they answer with a number. Unset, it waits in the
+  browser's window.
+- `OZON_INDEX_PASS_REQUESTS` (400): a sync pass makes a limited number of
+  requests and leaves the rest to the next one.
 
 ### Changed
 
+- The index sync is slower and reads less. Defaults: a pass a day instead of
+  four, 5 s between requests on average instead of 1 s, an hour after a failed
+  pass and twice as long after each further one. «Купленные товары» is read from
+  its new end once it has been read whole, so `price_now` is the price at the
+  time the row was read.
+- A list ends at a page that repeats what was already read. Some lists serve
+  their last page again past the end, and the walk followed it up to its limit
+  of 200 pages.
+- A challenge raised mid-session is passed in the browser that is already open;
+  a new one is started only when that fails.
+- A cookie rotated over HTTP keeps its expiry and flags when it is put back into
+  the browser, so it is written to the profile.
 - A browser that fails to launch — one not installed, say — stops Playwright as
   well, instead of leaving it to refuse every later start.
 

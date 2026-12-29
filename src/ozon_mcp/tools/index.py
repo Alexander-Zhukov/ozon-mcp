@@ -47,7 +47,7 @@ async def search_index(  # ruff: ignore[too-many-positional-arguments] - MCP arg
     `bought` holds order lines (source "order": order number, the day it was
     ordered, quantity, price paid, the parcel's outcome and the day it settled)
     and, after them, products Ozon lists as bought that no indexed order holds
-    yet (source "purchases": a name and today's price only — not proof of
+    yet (source "purchases": a name and a catalogue price — not proof of
     receipt). `saved` holds favorites, wishlists and
     selections with the price as of the list's last sync, not today's.
     date_from / date_to are on the day the order was placed. A date or `received`

@@ -39,6 +39,11 @@ BROWSER_ACTIVE: Final = Gauge(
 )
 
 
+CAPTCHA_PENDING: Final = Gauge(
+    "ozon_mcp_captcha_pending",
+    "1 while Ozon waits for a person to solve a captcha, 0 otherwise.",
+)
+
 INDEX_LAST_SUCCESS: Final = Gauge(
     "ozon_mcp_index_last_success_timestamp_seconds",
     "When the last index sync pass finished without an error.",

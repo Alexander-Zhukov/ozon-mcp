@@ -101,11 +101,15 @@ items are as of the list's last sync. After changing something, sync_index() bri
 
 A failure never arrives as an empty result: a 502, a timeout or a rate limit raises, because "no
 orders" and "Ozon did not answer" are different answers. Every error carries a code before its
-sentence — [upstream_unavailable], [rate_limited], [session_expired], [writes_disabled],
+sentence — [upstream_unavailable], [rate_limited], [captcha_required], [session_expired], [writes_disabled],
 [orders_disabled], [index_disabled], [total_mismatch]. Branch on the code; relay the sentence, which is written for
 a person. A signed-out session raises everywhere rather than answering with an empty account:
 recover with start_login(login) and submit_login_code(code), which needs a code only the account
 owner receives — so ask, never guess.
+
+[captcha_required] (session_status().captcha_pending) means Ozon wants the account owner to solve a
+captcha; the error says where it waits for them. Tell them and stop: nothing is sent to Ozon until it
+is solved, so retry only when they say it is done. search_index() keeps answering meanwhile.
 
 Paying by card finishes on Ozon's bank domain, which asks the account to sign in to the bank —
 this server holds no banking credentials. pay_order drives it to that point and reports what is

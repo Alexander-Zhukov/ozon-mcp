@@ -17,6 +17,9 @@ class SessionStatus(OzonModel):
     the account can be changed, and with ``orders_enabled`` false an order can
     be composed and priced but not placed. ``index_enabled`` says whether the
     local index exists, and with it search_index().
+
+    ``captcha_pending`` means Ozon answers nothing until a person has solved the
+    captcha open in the server's browser; being signed in does not change that.
     """
 
     signed_in: bool = False
@@ -25,6 +28,7 @@ class SessionStatus(OzonModel):
     writes_enabled: bool = False
     orders_enabled: bool = False
     index_enabled: bool = False
+    captcha_pending: bool = False
     detail: str | None = None
 
 

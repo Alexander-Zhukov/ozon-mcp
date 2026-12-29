@@ -6,7 +6,7 @@ from functools import cache
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import field_validator, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Playwright's names for an installed Chrome or Edge. Chromium-family only: the
@@ -50,6 +50,13 @@ class OzonSettings(BaseSettings):
     """Hide the browser's window on macOS from the moment it starts. Headless is
     refused by Ozon's antibot; a hidden application is not headless."""
 
+    telegram_bot_token: SecretStr | None = None
+    """A Telegram bot that sends a captcha to its owner and takes the answer.
+    A bot of its own: Telegram delivers a bot's messages to one reader only."""
+
+    telegram_chat_id: int | None = None
+    """The chat the captcha goes to, and the only one answers are taken from."""
+
     impersonate: str = "chrome124"
     """curl_cffi TLS-impersonation profile for direct HTTP requests."""
 
@@ -75,15 +82,20 @@ class OzonSettings(BaseSettings):
     index_path: Path = Path("/data/index.sqlite")
     """SQLite file of the local index."""
 
-    index_refresh_seconds: float = 21600.0
+    index_refresh_seconds: float = 86400.0
     """How long after a finished sync pass the next one starts."""
 
-    index_retry_seconds: float = 900.0
-    """How long after a failed sync pass the next one starts."""
+    index_retry_seconds: float = 3600.0
+    """How long after a failed sync pass the next one starts. Doubled with every
+    failure in a row, up to the refresh interval."""
 
-    index_pause_seconds: float = 1.0
-    """Wait between two index requests to Ozon. The first pass makes thousands
-    of them, and this is what keeps it from looking like a crawler."""
+    index_pause_seconds: float = 5.0
+    """Average wait between two index requests to Ozon; each wait is between half
+    and one and a half of it."""
+
+    index_pass_requests: int = 400
+    """How many requests one sync pass may make. What is left waits for the next
+    pass, so the first reading of an old account takes several."""
 
     request_timeout: float = 30.0
     """Seconds to wait for one HTTP call to Ozon."""
@@ -132,7 +144,7 @@ class OzonSettings(BaseSettings):
     port is exposed more widely.
     """
 
-    @field_validator("browser_channel", "browser_executable", mode="before")
+    @field_validator("browser_channel", "browser_executable", "telegram_bot_token", "telegram_chat_id", mode="before")
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         # An env file's "OZON_BROWSER_EXECUTABLE=" would otherwise be Path(".").
@@ -144,6 +156,13 @@ class OzonSettings(BaseSettings):
     def _one_browser(self) -> Self:
         if self.browser_channel and self.browser_executable:
             msg = "set OZON_BROWSER_CHANNEL or OZON_BROWSER_EXECUTABLE, not both"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _whole_chat(self) -> Self:
+        if (self.telegram_bot_token is None) != (self.telegram_chat_id is None):
+            msg = "set OZON_TELEGRAM_BOT_TOKEN and OZON_TELEGRAM_CHAT_ID together"
             raise ValueError(msg)
         return self
 

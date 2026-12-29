@@ -41,10 +41,16 @@ from ozon_mcp.constants import (
     LAUNCH_ARGS,
     WIDGET_URL,
 )
-from ozon_mcp.errors import OzonError, RateLimitedError, SessionExpiredError, UpstreamError
+from ozon_mcp.errors import CaptchaRequiredError, OzonError, RateLimitedError, SessionExpiredError, UpstreamError
+from ozon_mcp.session.captcha import WaitingCaptcha
 from ozon_mcp.session.window import WindowHider
 from ozon_mcp.settings import get_settings
-from ozon_mcp.utils.observability import BROWSER_ACTIVE, SESSION_BOOTSTRAPS, UPSTREAM_LATENCY, UPSTREAM_REQUESTS
+from ozon_mcp.utils.observability import (
+    BROWSER_ACTIVE,
+    SESSION_BOOTSTRAPS,
+    UPSTREAM_LATENCY,
+    UPSTREAM_REQUESTS,
+)
 from ozon_mcp.utils.serde import dumps, loads
 
 logger = logging.getLogger("ozon_mcp")
@@ -53,6 +59,7 @@ _ANTIBOT: Final = re.compile(r"antibot|ограничен|нет соедине�
 _CHALLENGE_SETTLE_MS: Final = 12_000
 _CHALLENGE_POLL_MS: Final = 2_000
 _BROWSER_START_ATTEMPTS: Final = 2
+_CAPTCHA_LOAD_MS: Final = 4_000
 # Cookies that carry the login; only these are worth syncing back to the browser.
 _SESSION_COOKIES: Final[frozenset[str]] = frozenset({
     "__Secure-access-token",
@@ -67,6 +74,7 @@ Backend = str  # "composer" | "entrypoint" | "action"
 _GUEST_USER_ID: Final = "0"
 _TOO_MANY_REQUESTS: Final = 429
 _CLIENT_ERROR: Final = 400
+_FORBIDDEN: Final = 403
 _SERVER_ERROR: Final = 500
 # Enough of a failing body to recognise it in a log or an error, no more.
 _EXCERPT_CHARS: Final = 200
@@ -90,6 +98,29 @@ def _outcome(status: int) -> str:
     return f"{status // 100}xx"
 
 
+def _with_value(existing: dict[str, Any] | None, name: str, value: str) -> dict[str, Any]:
+    """A cookie for the browser: the one it holds with a new value, or a new one.
+
+    The attributes are kept because a cookie set without an expiry is a session
+    cookie, and Chromium does not write those to the profile.
+    """
+    if existing is None:
+        return {"name": name, "value": value, "domain": ".ozon.ru", "path": "/"}
+    kept = ("name", "domain", "path", "expires", "httpOnly", "secure", "sameSite")
+    return {**{key: existing[key] for key in kept if key in existing}, "value": value}
+
+
+def _captcha_url(text: str) -> str | None:
+    """Where a refusal sends a person to solve a captcha, if that is what it is."""
+    if "captchaURL" not in text:
+        return None
+    try:
+        url = loads(text).get("captchaURL")
+    except (ValueError, AttributeError):
+        return None
+    return str(url) if url else None
+
+
 class OzonSession:
     """Persistent-profile browser plus a curl_cffi transport (thread-safe)."""
 
@@ -108,6 +139,7 @@ class OzonSession:
         self._synced: dict[str, str] = {}
         self._logging_in = False
         self._last_used = 0.0
+        self.captcha = WaitingCaptcha(self._lock, lambda: self._page, self._harvest)
 
     # -- browser lifecycle ---------------------------------------------------
     def _launch_browser(self) -> None:
@@ -165,9 +197,7 @@ class OzonSession:
                 self._seed_from_state()
             self._page = self._context.pages[0] if self._context.pages else self._context.new_page()
             BROWSER_ACTIVE.set(1)
-            self._page.goto(HOME_URL, wait_until="domcontentloaded", timeout=self._browser_ms(1.5))
-            self._page.wait_for_timeout(_CHALLENGE_SETTLE_MS)  # let Variti set cookies
-            return self._await_challenge()
+            return self._pass_challenge()
 
     def _await_challenge(self) -> str | None:
         """Return the title of a challenge page that did not clear, else None."""
@@ -281,6 +311,10 @@ class OzonSession:
             if not self._browser_is_signed_in() and not self._logging_in:
                 # Answering anyway would look like an empty account.
                 raise SessionExpiredError
+        self._harvest()
+
+    def _harvest(self) -> None:
+        """Build the HTTP session from the open browser: its headers and its cookies."""
         captured: dict[str, str] = {}
 
         def on_request(request: Any) -> None:
@@ -315,9 +349,45 @@ class OzonSession:
             self._bootstrap()
 
     def _rebootstrap(self) -> None:
+        """Get past a challenge raised mid-session, in the open browser when it can.
+
+        A browser started again reads the session back from disk and faces the
+        challenge as a newcomer, so starting one is the fallback.
+        """
+        if self._renew_in_browser():
+            SESSION_BOOTSTRAPS.labels(reason="renewed").inc()
+            return
         self._http = None
         self._close_browser()
         self._bootstrap(reason="rechallenge")
+
+    def _renew_in_browser(self) -> bool:
+        """Pass the challenge in the running browser; False if that did not work."""
+        if self._page is None:
+            return False
+        try:
+            renewed = self._pass_challenge() is None and self._browser_is_signed_in()
+            if renewed:
+                self._harvest()
+        except Exception:
+            logger.warning("the open browser failed to renew the session", exc_info=True)
+            return False
+        logger.info("the open browser %s the session", "renewed" if renewed else "did not renew")
+        return renewed
+
+    def _pass_challenge(self) -> str | None:
+        """Open Ozon and let the browser pass its challenge; the page's title if it did not."""
+        self._page.goto(HOME_URL, wait_until="domcontentloaded", timeout=self._browser_ms(1.5))
+        self._page.wait_for_timeout(_CHALLENGE_SETTLE_MS)  # let Variti set cookies
+        return self._await_challenge()
+
+    def _show_captcha(self, url: str) -> CaptchaRequiredError:
+        """Open the captcha in the browser and leave it there for a person."""
+        with suppress(Exception):
+            self._ensure_browser()
+            self._page.goto(url, wait_until="domcontentloaded", timeout=self._browser_ms())
+            self._page.wait_for_timeout(_CAPTCHA_LOAD_MS)
+        return self.captcha.wait()
 
     # -- persistence ---------------------------------------------------------
     def save_state(self) -> None:
@@ -332,14 +402,16 @@ class OzonSession:
             if jar.get("__Secure-user-id") == _GUEST_USER_ID:
                 logger.warning("session went anonymous upstream; refusing to persist it")
                 return
-            rotated = [
-                {"name": name, "value": value, "domain": ".ozon.ru", "path": "/"}
+            changed = {
+                name: value
                 for name, value in jar.items()
                 if name in _SESSION_COOKIES and self._synced.get(name) != value
-            ]
-            if not rotated:
+            }
+            if not changed:
                 return
             try:
+                held = {c["name"]: c for c in self._context.cookies() if c["name"] in changed}
+                rotated = [_with_value(held.get(name), name, value) for name, value in changed.items()]
                 self._context.add_cookies(rotated)
                 self._synced.update({c["name"]: str(c["value"]) for c in rotated})
                 logger.info("synced %d rotated cookie(s) into the profile", len(rotated))
@@ -415,6 +487,7 @@ class OzonSession:
         with self._lock:
             status, text, retry_after = 0, "", None
             started = time.monotonic()
+            self.captcha.hold()
             for attempt in range(1, attempts + 1):
                 self._ensure_http()
                 headers = dict(self._headers)
@@ -436,6 +509,10 @@ class OzonSession:
                     status, text, retry_after = 0, "", None
                     logger.debug("upstream transport error on %s", url, exc_info=True)
 
+                captcha = _captcha_url(text) if status == _FORBIDDEN else None
+                if captcha:
+                    UPSTREAM_REQUESTS.labels(backend=backend, outcome="captcha").inc()
+                    raise self._show_captcha(captcha)
                 if self._blocked(status, text):
                     UPSTREAM_REQUESTS.labels(backend=backend, outcome="rechallenge").inc()
                     if attempt < attempts:
@@ -531,6 +608,8 @@ class OzonSession:
         rendered page is the safety net if Ozon changes that layout.
         """
         with self._lock:
+            # Navigating would take the captcha off the screen before anyone solved it.
+            self.captcha.hold()
             self._ensure_browser()
             url = HOME_URL.rstrip("/") + path if path.startswith("/") else path
             self._page.goto(url, wait_until="domcontentloaded", timeout=self._browser_ms())

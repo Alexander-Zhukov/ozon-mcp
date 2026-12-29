@@ -38,11 +38,15 @@ def walk_archive() -> Iterator[list[Order]]:
     """
     session = get_session()
     data = session.fetch("/my/orderlist?selectedTab=archive")
+    seen: set[tuple[str | None, str | None]] = set()
     for _ in range(_MAX_ARCHIVE_PAGES):
         page = parse_orders(data)
-        yield page
-        if not page:
+        rows = {(row.detail_link, row.order_number) for row in page}
+        # Nothing on it, or nothing that was not on the pages before: the end.
+        if rows <= seen:
             return
+        seen |= rows
+        yield page
         match = _ARCHIVE_NEXT_RE.search(dumps(data))
         if not match:
             return
