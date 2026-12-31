@@ -8,7 +8,6 @@ authors = [{ name = "Alexander Zhukov" }]
 requires-python = ">=3.13"
 dependencies = [
     "mcp>=1.2,<2",
-    "orjson>=3.10",
     "playwright>=1.40",
     "curl-cffi>=0.7",
     "pydantic>=2.7",

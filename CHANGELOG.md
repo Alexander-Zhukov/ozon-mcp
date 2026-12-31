@@ -26,6 +26,8 @@ Notable changes are documented here. The format follows
 
 - The lock file moves `mcp` to 1.30.0, `pyjwt` to 2.15.1 and `certifi` to
   2026.11.20, past their published advisories.
+- JSON goes through `pydantic-core`, already installed with pydantic, instead of
+  `orjson`: its memory-safety and key-confusion advisories have no fixed release.
 
 ## [1.6.0] - 2026-12-10
 
