@@ -22,6 +22,11 @@ Notable changes are documented here. The format follows
 - A browser that fails to launch — one not installed, say — stops Playwright as
   well, instead of leaving it to refuse every later start.
 
+### Security
+
+- The lock file moves `mcp` to 1.30.0, `pyjwt` to 2.15.1 and `certifi` to
+  2026.11.20, past their published advisories.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
